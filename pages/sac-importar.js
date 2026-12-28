@@ -67,6 +67,12 @@ function primeraParte(caratula = '') {
   return `${apellido.toUpperCase()} ${tit}`;
 }
 
+// Localidades conocidas del SAC (código que usa "Mis expedientes").
+// Para otra localidad se puede escribir el código a mano.
+const LOCALIDADES = [{ codigo: '01001', nombre: 'Córdoba Capital' }];
+const leerLS = (k, def) => { try { return window.localStorage.getItem(k) ?? def; } catch { return def; } };
+const guardarLS = (k, v) => { try { window.localStorage.setItem(k, v); } catch { /* sin storage */ } };
+
 export default function SacImportar({ usuarioEmail }) {
   const router = useRouter();
   const [cargando, setCargando] = useState(true);
@@ -79,22 +85,52 @@ export default function SacImportar({ usuarioEmail }) {
   const [form, setForm] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState('');
+  const [fuente, setFuente] = useState('novedades'); // 'novedades' | 'localidad'
+  const [codigoLocalidad, setCodigoLocalidad] = useState('01001');
+  const [codigoOtro, setCodigoOtro] = useState('');
+  const [progreso, setProgreso] = useState(null); // { revisados, terminado }
+  const [filtroEstado, setFiltroEstado] = useState('');
 
-  const cargar = async () => {
+  const pedir = async (cuerpo) => {
+    const r = await fetch('/api/sac/expedientes-no-cargados', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: usuarioEmail, ...cuerpo }),
+    });
+    const texto = await r.text();
+    let d;
+    try { d = JSON.parse(texto); } catch { throw new Error(`el servidor no respondió a tiempo (status ${r.status})`); }
+    if (!d.success) throw new Error(d.mensaje || 'No se pudo consultar el SAC');
+    return d;
+  };
+
+  const cargar = async (fuenteElegida = fuente, codigoElegido = codigoLocalidad === 'otro' ? codigoOtro.trim() : codigoLocalidad) => {
     setCargando(true);
     setError('');
+    setExpedientes([]);
+    setProgreso(null);
     try {
-      const r = await fetch('/api/sac/expedientes-no-cargados', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: usuarioEmail }),
-      });
-      const texto = await r.text();
-      let d;
-      try { d = JSON.parse(texto); } catch { throw new Error(`el servidor no respondió a tiempo (status ${r.status})`); }
-      if (!d.success) throw new Error(d.mensaje || 'No se pudo consultar el SAC');
-      setExpedientes(d.expedientes || []);
-      setClientes(d.clientes || []);
+      if (fuenteElegida !== 'localidad') {
+        const d = await pedir({});
+        setExpedientes(d.expedientes || []);
+        setClientes(d.clientes || []);
+        return;
+      }
+      if (!codigoElegido) throw new Error('Escribí el código de la localidad.');
+      // "Mis expedientes" viene en páginas: se piden en tandas hasta traer todas
+      let pagina = 0;
+      let revisados = 0;
+      const acumulados = new Map();
+      for (let vuelta = 0; vuelta < 40 && pagina !== null; vuelta += 1) {
+        const d = await pedir({ codigoLocalidad: codigoElegido, desdePagina: pagina });
+        (d.expedientes || []).forEach((e) => acumulados.set(e.numeroSAC, e));
+        revisados += d.revisados || 0;
+        pagina = d.siguientePagina;
+        setClientes(d.clientes || []);
+        setExpedientes([...acumulados.values()].sort((x, y) => Number(y.numeroSAC) - Number(x.numeroSAC)));
+        setProgreso({ revisados, terminado: pagina === null });
+        setCargando(false); // se muestra lo que ya llegó mientras sigue buscando
+      }
     } catch (e) {
       setError(e.message);
     } finally {
@@ -102,12 +138,34 @@ export default function SacImportar({ usuarioEmail }) {
     }
   };
 
-  useEffect(() => { cargar(); }, []);
+  const cambiarFuente = (f) => {
+    setFuente(f);
+    guardarLS('lexhub_importar_fuente', f);
+    cargar(f);
+  };
+  const buscarLocalidad = () => {
+    const codigo = codigoLocalidad === 'otro' ? codigoOtro.trim() : codigoLocalidad;
+    guardarLS('lexhub_importar_localidad', codigo);
+    cargar('localidad', codigo);
+  };
+
+  useEffect(() => {
+    const f = leerLS('lexhub_importar_fuente', 'novedades');
+    const loc = leerLS('lexhub_importar_localidad', '01001');
+    const conocida = LOCALIDADES.some((l) => l.codigo === loc);
+    setFuente(f);
+    setCodigoLocalidad(conocida ? loc : 'otro');
+    if (!conocida) setCodigoOtro(loc);
+    cargar(f, loc);
+  }, []);
 
   const filtrados = useMemo(() => {
     const q = normalizar(busqueda.trim());
-    return expedientes.filter((e) => !q || normalizar(`${e.numeroSAC} ${e.caratula} ${e.juzgado}`).includes(q));
-  }, [expedientes, busqueda]);
+    return expedientes.filter((e) =>
+      (!q || normalizar(`${e.numeroSAC} ${e.caratula} ${e.juzgado}`).includes(q))
+      && (!filtroEstado || (e.estado || '').toUpperCase() === filtroEstado));
+  }, [expedientes, busqueda, filtroEstado]);
+  const estados = useMemo(() => [...new Set(expedientes.map((e) => (e.estado || '').toUpperCase()).filter(Boolean))].sort(), [expedientes]);
 
   const abrir = (exp) => {
     const sugeridos = sugerirClientes(exp.caratula, clientes);
@@ -193,17 +251,57 @@ export default function SacImportar({ usuarioEmail }) {
             Expedientes del SAC no cargados
             {!cargando && !error && <span className="lx-tab-count">{expedientes.length - Object.keys(agregados).length}</span>}
           </h1>
-          <p>Expedientes con novedades o cédulas recientes en el SAC que todavía no están en LexHub</p>
+          <p>
+            {fuente === 'localidad'
+              ? 'Todos tus expedientes de la localidad elegida que todavía no están en LexHub'
+              : 'Expedientes con novedades o cédulas recientes en el SAC que todavía no están en LexHub'}
+          </p>
         </div>
-        <button className="button button-secondary button-sm" onClick={cargar} disabled={cargando}>
+        <button className="button button-secondary button-sm" onClick={() => cargar()} disabled={cargando || (progreso && !progreso.terminado)}>
           <RefreshCw size={15} className={cargando ? 'lx-spin' : ''} /> Actualizar
         </button>
       </div>
+
+      <div className="lx-toolbar">
+        <div className="lx-segmented" role="tablist">
+          <button type="button" className={`lx-segment${fuente === 'novedades' ? ' is-active' : ''}`} onClick={() => cambiarFuente('novedades')}>
+            Con novedades recientes
+          </button>
+          <button type="button" className={`lx-segment${fuente === 'localidad' ? ' is-active' : ''}`} onClick={() => cambiarFuente('localidad')}>
+            Todos por localidad
+          </button>
+        </div>
+        {fuente === 'localidad' && (
+          <>
+            <select className="lx-filter" value={codigoLocalidad} onChange={(e) => setCodigoLocalidad(e.target.value)}>
+              {LOCALIDADES.map((l) => <option key={l.codigo} value={l.codigo}>{l.nombre}</option>)}
+              <option value="otro">Otra localidad (código)…</option>
+            </select>
+            {codigoLocalidad === 'otro' && (
+              <input type="text" value={codigoOtro} onChange={(e) => setCodigoOtro(e.target.value)} placeholder="Código, ej. 01001" style={{ width: '150px', height: '36px' }} />
+            )}
+            <button className="button button-sm" onClick={buscarLocalidad} disabled={cargando || (progreso && !progreso.terminado)}>
+              <Search size={15} /> Buscar
+            </button>
+          </>
+        )}
+      </div>
+
+      {progreso && (
+        <div className="lx-result-count" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          {!progreso.terminado && <RefreshCw size={14} className="lx-spin" />}
+          {progreso.terminado
+            ? `Se revisaron ${progreso.revisados} expedientes del SAC: ${expedientes.length} no están en LexHub.`
+            : `Revisando el SAC… ${progreso.revisados} expedientes vistos, ${expedientes.length} sin cargar hasta ahora.`}
+        </div>
+      )}
 
       {cargando ? (
         <div className="lx-empty"><RefreshCw size={16} className="lx-spin" /> Consultando el SAC…</div>
       ) : error ? (
         <div className="alert alert-urgent">{error}</div>
+      ) : expedientes.length === 0 && progreso && !progreso.terminado ? (
+        <div className="lx-empty"><RefreshCw size={16} className="lx-spin" /> Revisando tus expedientes en el SAC…</div>
       ) : expedientes.length === 0 ? (
         <div className="lx-empty">Todos los expedientes que informa el SAC ya están en LexHub.</div>
       ) : (
@@ -213,7 +311,13 @@ export default function SacImportar({ usuarioEmail }) {
               <Search size={16} />
               <input type="text" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar por número, carátula o juzgado" />
             </div>
-            {busqueda && <span className="lx-result-count" style={{ margin: 0 }}>{pendientes} sin cargar</span>}
+            {estados.length > 1 && (
+              <select className="lx-filter" value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)}>
+                <option value="">Todos los estados</option>
+                {estados.map((x) => <option key={x} value={x}>{x.charAt(0) + x.slice(1).toLowerCase()}</option>)}
+              </select>
+            )}
+            {(busqueda || filtroEstado) && <span className="lx-result-count" style={{ margin: 0 }}>{pendientes} sin cargar</span>}
           </div>
           <div className="lx-table-wrap">
             <table className="lx-table cli-mov">
@@ -233,7 +337,12 @@ export default function SacImportar({ usuarioEmail }) {
                       <td className="lx-cell-num">{e.numeroSAC}</td>
                       <td>
                         <div className="lx-cell-strong lx-cell-clamp">{e.caratula || 'Sin carátula'}</div>
-                        {e.tieneCedula && <div className="lx-cell-sub">Tiene una cédula reciente</div>}
+                        {(e.estado || e.tieneCedula) && (
+                          <div className="lx-cell-sub">
+                            {e.estado && <span className={`badge ${e.estado.toUpperCase() === 'ACTIVO' ? 'badge-success' : 'badge-neutral'}`} style={{ marginRight: 6 }}>{e.estado.charAt(0) + e.estado.slice(1).toLowerCase()}</span>}
+                            {e.tieneCedula && 'Tiene una cédula reciente'}
+                          </div>
+                        )}
                       </td>
                       <td className="lx-cell-muted">{e.juzgado || '—'}</td>
                       <td style={{ textAlign: 'right' }}>
@@ -254,7 +363,9 @@ export default function SacImportar({ usuarioEmail }) {
             </table>
           </div>
           <p className="dash-hint" style={{ marginTop: '12px' }}>
-            El SAC solo deja ver acá los expedientes con novedades o cédulas recientes. Uno sin movimientos recientes se agrega desde la ficha del cliente.
+            {fuente === 'localidad'
+              ? 'Se muestran los expedientes de la localidad elegida que no están en LexHub, del más nuevo al más viejo.'
+              : 'Acá aparecen solo los expedientes con novedades o cédulas recientes. Para ver todos, elegí “Todos por localidad”.'}
           </p>
         </>
       )}

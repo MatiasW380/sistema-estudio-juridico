@@ -4,10 +4,10 @@
 // clientes del usuario para poder sugerir a cuál pertenece cada uno.
 // Solo lectura: no escribe nada.
 
-import { iniciarSesionSAC, obtenerExpedientesConNovedades, obtenerCedulas, resolverCredencialesSAC } from '../../../lib/sac';
+import { iniciarSesionSAC, obtenerExpedientesConNovedades, obtenerCedulas, listarMisExpedientes, resolverCredencialesSAC } from '../../../lib/sac';
 import { readSheet, getClientes } from '../../../lib/googleSheets';
 
-export const config = { maxDuration: 30 };
+export const config = { maxDuration: 60 };
 
 // "TGA FAMILIA NRO 1 - JUEZ NRO. 3 - UGD" -> "Familia"
 function adivinarFuero(dependencia = '') {
@@ -22,7 +22,13 @@ function adivinarFuero(dependencia = '') {
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido' });
+  const inicio = Date.now();
   const email = req.body?.email;
+  // Con codigoLocalidad se recorre "Mis expedientes" de esa localidad (todos,
+  // en tandas: el front vuelve a llamar con desdePagina hasta que no queden).
+  // Sin localidad se usan los expedientes con novedades y cédulas recientes.
+  const codigoLocalidad = String(req.body?.codigoLocalidad || '').trim();
+  const desdePagina = parseInt(req.body?.desdePagina, 10) || 0;
   if (!email) return res.status(400).json({ success: false, mensaje: 'Falta el usuario' });
 
   const { usuario, contraseña, error: errorCred } = await resolverCredencialesSAC(req.body);
@@ -34,15 +40,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ success: false, mensaje: 'No se pudo conectar al SAC. Si pide captcha, pegá tu sesión en la pantalla SAC.' });
     }
 
-    const [rExp, rCed, filas, clientes] = await Promise.all([
-      obtenerExpedientesConNovedades(login.cookieJar, 500),
-      obtenerCedulas(login.cookieJar, 200),
-      readSheet('Clientes_y_Expedientes'),
-      getClientes(email),
-    ]);
-    if (!rExp.diagnostico.esJSON) {
-      return res.status(200).json({ success: false, mensaje: 'El SAC no devolvió la lista de expedientes. Probá de nuevo en un momento.' });
-    }
+    const [filas, clientes] = await Promise.all([readSheet('Clientes_y_Expedientes'), getClientes(email)]);
     if (filas.length < 2) {
       return res.status(200).json({ success: false, mensaje: 'No se pudo leer Google Sheets (error temporal). Probá de nuevo.' });
     }
@@ -51,35 +49,51 @@ export default async function handler(req, res) {
     const headers = filas[0];
     const idxSAC = headers.indexOf('Numero_SAC');
     const cargados = new Set(filas.slice(1).map((f) => String(f[idxSAC] || '').trim()).filter(Boolean));
-
     const porNumero = new Map();
-    for (const e of rExp.expedientes || []) {
+    const agregarExpediente = (e, origen) => {
       const numero = String(e.numeroExpediente || '').trim();
-      if (!numero || cargados.has(numero) || porNumero.has(numero)) continue;
+      if (!numero || cargados.has(numero) || porNumero.has(numero)) return;
       porNumero.set(numero, {
         numeroSAC: numero,
         caratula: (e.caratula || '').replace(/\s+/g, ' ').trim(),
         juzgado: (e.dependencia || '').trim(),
         fuero: adivinarFuero(e.dependencia),
         estado: e.estado || '',
-        origen: 'novedades',
+        origen,
       });
-    }
-    // Expedientes que solo aparecen por una cédula reciente
-    for (const c of rCed.cedulas || []) {
-      const numero = String(c.numeroExpediente || '').trim();
-      if (!numero || cargados.has(numero)) continue;
-      const existente = porNumero.get(numero);
-      if (existente) { existente.tieneCedula = true; continue; }
-      porNumero.set(numero, {
-        numeroSAC: numero,
-        caratula: (c.caratula || '').replace(/\s+/g, ' ').trim(),
-        juzgado: (c.dependencia || c.tribunal || '').trim(),
-        fuero: adivinarFuero(c.dependencia || c.tribunal || ''),
-        estado: '',
-        origen: 'cedula',
-        tieneCedula: true,
-      });
+    };
+
+    let siguientePagina = null;
+    let revisados = 0;
+    let errorParcial = '';
+    if (codigoLocalidad) {
+      const r = await listarMisExpedientes(login.cookieJar, codigoLocalidad, { desdePagina, hastaMs: inicio + 42000 });
+      r.expedientes.forEach((e) => agregarExpediente(e, 'mis-expedientes'));
+      siguientePagina = r.siguientePagina;
+      revisados = r.expedientes.length;
+      errorParcial = r.error || '';
+      if (r.error && r.expedientes.length === 0) {
+        return res.status(200).json({ success: false, mensaje: r.error });
+      }
+    } else {
+      const [rExp, rCed] = await Promise.all([
+        obtenerExpedientesConNovedades(login.cookieJar, 500),
+        obtenerCedulas(login.cookieJar, 200),
+      ]);
+      if (!rExp.diagnostico.esJSON) {
+        return res.status(200).json({ success: false, mensaje: 'El SAC no devolvió la lista de expedientes. Probá de nuevo en un momento.' });
+      }
+      (rExp.expedientes || []).forEach((e) => agregarExpediente(e, 'novedades'));
+      // Expedientes que solo aparecen por una cédula reciente
+      for (const c of rCed.cedulas || []) {
+        const numero = String(c.numeroExpediente || '').trim();
+        if (!numero || cargados.has(numero)) continue;
+        const existente = porNumero.get(numero);
+        if (existente) { existente.tieneCedula = true; continue; }
+        agregarExpediente({ ...c, dependencia: c.dependencia || c.tribunal || '' }, 'cedula');
+        porNumero.get(numero).tieneCedula = true;
+      }
+      revisados = (rExp.expedientes || []).length;
     }
 
     const listaClientes = (clientes || [])
@@ -97,6 +111,9 @@ export default async function handler(req, res) {
       success: true,
       expedientes: [...porNumero.values()],
       clientes: listaClientes,
+      siguientePagina,
+      revisados,
+      errorParcial,
     });
   } catch (error) {
     return res.status(500).json({ success: false, mensaje: `Error: ${error.message}` });
