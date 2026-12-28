@@ -67,9 +67,34 @@ function primeraParte(caratula = '') {
   return `${apellido.toUpperCase()} ${tit}`;
 }
 
-// Localidades conocidas del SAC (código que usa "Mis expedientes").
-// Para otra localidad se puede escribir el código a mano.
-const LOCALIDADES = [{ codigo: '01001', nombre: 'Córdoba Capital' }];
+// Localidades del SAC (código que usa "Mis expedientes"), según la lista del
+// propio SAC. Córdoba Capital primero; se puede escribir otro código a mano.
+const LOCALIDADES = [
+  { codigo: '01001', nombre: 'Córdoba Capital' },
+  { codigo: '01003', nombre: 'Alta Gracia' },
+  { codigo: '05002', nombre: 'Arroyito' },
+  { codigo: '03001', nombre: 'Bell Ville' },
+  { codigo: '01002', nombre: 'Carlos Paz' },
+  { codigo: '03003', nombre: 'Corral De Bustos' },
+  { codigo: '07002', nombre: 'Cosquín' },
+  { codigo: '07001', nombre: 'Cruz Del Eje' },
+  { codigo: '06002', nombre: 'Cura Brochero' },
+  { codigo: '09001', nombre: 'Deán Funes' },
+  { codigo: '02003', nombre: 'Huinca Renancó' },
+  { codigo: '01005', nombre: 'Jesús María' },
+  { codigo: '02002', nombre: 'La Carlota' },
+  { codigo: '08001', nombre: 'Laboulaye' },
+  { codigo: '05004', nombre: 'Las Varillas' },
+  { codigo: '03002', nombre: 'Marcos Juárez' },
+  { codigo: '05003', nombre: 'Morteros' },
+  { codigo: '04002', nombre: 'Oliva' },
+  { codigo: '02001', nombre: 'Río Cuarto' },
+  { codigo: '01004', nombre: 'Río Segundo' },
+  { codigo: '10001', nombre: 'Río Tercero' },
+  { codigo: '05001', nombre: 'San Francisco' },
+  { codigo: '06001', nombre: 'Villa Dolores' },
+  { codigo: '04001', nombre: 'Villa María' },
+];
 const leerLS = (k, def) => { try { return window.localStorage.getItem(k) ?? def; } catch { return def; } };
 const guardarLS = (k, v) => { try { window.localStorage.setItem(k, v); } catch { /* sin storage */ } };
 
