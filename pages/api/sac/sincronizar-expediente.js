@@ -13,7 +13,7 @@ import {
   limpiarHtmlOperacion,
   resolverCredencialesSAC,
 } from '../../../lib/sac';
-import { readSheet, appendToSheet, actualizarCeldas } from '../../../lib/googleSheets';
+import { readSheet, appendToSheet, actualizarCeldas, actualizarJuzgadosDesdeSAC } from '../../../lib/googleSheets';
 import { marcarContenido, lineaPresentante, letraColumna, extraerIdOperacion, formatearNotificacion, fechaSACaTiempo } from '../../../lib/sacSync';
 
 export const config = { maxDuration: 60 };
@@ -77,6 +77,11 @@ export default async function handler(req, res) {
         noEncontrado: true,
         mensaje: `El SAC no devolvió el expediente ${numeroSAC} en "Mis expedientes". Detalle técnico: ${JSON.stringify(diagBusqueda).slice(0, 600)}`,
       });
+    }
+
+    let juzgadoActualizado = false;
+    if (exp.dependencia) {
+      try { juzgadoActualizado = (await actualizarJuzgadosDesdeSAC(new Map([[numeroSAC, exp.dependencia]]))) > 0; } catch { /* no es crítico */ }
     }
 
     const { operaciones } = await obtenerOperaciones(login.cookieJar, exp.idExpediente);
@@ -155,6 +160,7 @@ export default async function handler(req, res) {
 
     const pendientes = nuevas.length - revisadas;
     const partes = [`${filasNuevas.length} movimiento(s) nuevo(s) agregado(s).`];
+    if (juzgadoActualizado) partes.push(`Juzgado actualizado: ${String(exp.dependencia).replace(/\s+/g, ' ').trim()}.`);
     if (completados > 0) partes.push(`Se completó quién presentó en ${completados} escrito(s).`);
     if (sinTexto > 0) partes.push(`${sinTexto} sin texto (administrativos) omitidos.`);
     if (pendientes > 0) partes.push(`Quedan ${pendientes} por revisar: volvé a tocar el botón para continuar.`);
@@ -162,7 +168,7 @@ export default async function handler(req, res) {
       partes.push(`El SAC tiene ${operaciones.length} movimientos y todos los que tienen texto ya estaban en LexHub.`);
     }
 
-    return res.status(200).json({ success: true, agregados: filasNuevas.length, pendientes, mensaje: partes.join(' ') });
+    return res.status(200).json({ success: true, agregados: filasNuevas.length, pendientes, juzgadoActualizado, mensaje: partes.join(' ') });
   } catch (error) {
     return res.status(500).json({ success: false, mensaje: `Error: ${error.message}` });
   }

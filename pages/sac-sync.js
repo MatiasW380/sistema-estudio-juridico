@@ -19,6 +19,8 @@ export default function SACSync() {
   const [resultadoSync, setResultadoSync] = useState(null);
   const [errorSync, setErrorSync] = useState('');
   const [probandoCedulas, setProbandoCedulas] = useState(false);
+  const [actualizandoJuzgados, setActualizandoJuzgados] = useState(false);
+  const [mensajeJuzgados, setMensajeJuzgados] = useState('');
   const [sesionPegada, setSesionPegada] = useState('');
   const [guardandoSesion, setGuardandoSesion] = useState(false);
   const [diagnosticoCedulas, setDiagnosticoCedulas] = useState(null);
@@ -133,6 +135,44 @@ export default function SACSync() {
     }
   };
 
+  // Trae del SAC el nombre actual del juzgado de cada expediente (los juzgados
+  // de familia pasaron a llamarse "TGA FAMILIA NRO x - JUEZ NRO. y").
+  const handleActualizarJuzgados = async () => {
+    if (!emailUsuario) { setMensajeJuzgados('No encontré tu usuario de LexHub; volvé a iniciar sesión.'); return; }
+    setActualizandoJuzgados(true);
+    setMensajeJuzgados('Revisando tus expedientes en el SAC…');
+    let desde = 0;
+    let actualizados = 0;
+    let total = 0;
+    const noEncontrados = [];
+    try {
+      for (let vuelta = 0; vuelta < 30 && desde !== null; vuelta += 1) {
+        const r = await fetch('/api/sac/actualizar-juzgados', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...(cuerpoCredenciales() || {}), email: emailUsuario, desde }),
+        });
+        const texto = await r.text();
+        let d;
+        try { d = JSON.parse(texto); } catch { throw new Error(`el servidor no respondió a tiempo (status ${r.status})`); }
+        if (!d.success) throw new Error(d.mensaje || 'No se pudo actualizar');
+        actualizados += d.actualizados || 0;
+        total = d.total || 0;
+        noEncontrados.push(...(d.noEncontrados || []));
+        desde = d.siguiente;
+        if (desde !== null) setMensajeJuzgados(`Revisando… ${d.revisados} de ${total} expedientes`);
+      }
+      setMensajeJuzgados(
+        `✅ Se revisaron ${total} expedientes: ${actualizados} con el juzgado actualizado.`
+        + (noEncontrados.length ? ` El SAC no devolvió ${noEncontrados.length} (${noEncontrados.slice(0, 8).join(', ')}${noEncontrados.length > 8 ? '…' : ''}); esos quedaron como estaban.` : ''),
+      );
+    } catch (error) {
+      setMensajeJuzgados(`❌ ${error.message}`);
+    } finally {
+      setActualizandoJuzgados(false);
+    }
+  };
+
   const handleSincronizar = async () => {
     const cuerpo = cuerpoCredenciales();
     if (!cuerpo) {
@@ -196,10 +236,20 @@ export default function SACSync() {
           <h1>Sincronización con el SAC</h1>
           <p>Trae los movimientos nuevos del Poder Judicial de Córdoba a los expedientes que ya tenés en LexHub.</p>
         </div>
-        <button type="button" className="button button-secondary button-sm" onClick={() => router.push('/sac-importar')}>
-          Expedientes no cargados
-        </button>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <button type="button" className="button button-secondary button-sm" onClick={handleActualizarJuzgados} disabled={actualizandoJuzgados}>
+            {actualizandoJuzgados ? 'Actualizando…' : 'Actualizar nombres de juzgado'}
+          </button>
+          <button type="button" className="button button-secondary button-sm" onClick={() => router.push('/sac-importar')}>
+            Expedientes no cargados
+          </button>
+        </div>
       </div>
+      {mensajeJuzgados && (
+        <div className={`alert ${mensajeJuzgados.startsWith('❌') ? 'alert-urgent' : mensajeJuzgados.startsWith('✅') ? 'alert-success' : 'alert-info'}`} style={{ marginBottom: '16px' }}>
+          {mensajeJuzgados}
+        </div>
+      )}
 
       {/* Estado de conexión */}
       <div style={{ ...card, marginBottom: '16px' }}>

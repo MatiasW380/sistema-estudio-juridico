@@ -476,6 +476,7 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
         throw new Error(`el servidor no respondió a tiempo (status ${response.status})`);
       }
       setMensajeIA((data.success ? '✅ ' : '⚠️ ') + (data.mensaje || 'Listo'));
+      if (data.success && data.juzgadoActualizado) router.replace(router.asPath);
       if (data.success && data.agregados > 0) {
         const recarga = await fetch(`/api/actuaciones?numeroSAC=${sac}`);
         const recargaData = await recarga.json();

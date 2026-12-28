@@ -14,7 +14,7 @@ import {
   limpiarHtmlOperacion,
   resolverCredencialesSAC,
 } from '../../../lib/sac';
-import { readSheet, appendToSheet, actualizarCeldas } from '../../../lib/googleSheets';
+import { readSheet, appendToSheet, actualizarCeldas, actualizarJuzgadosDesdeSAC } from '../../../lib/googleSheets';
 import { marcarContenido, lineaPresentante, letraColumna, extraerIdOperacion, formatearNotificacion, fechaSACaTiempo } from '../../../lib/sacSync';
 
 export const config = { maxDuration: 60 };
@@ -208,7 +208,16 @@ export default async function handler(req, res) {
       await appendToSheet('Actuaciones', filasNuevas);
     }
 
+    // Mantener al día el nombre del juzgado con el que informa el SAC
+    let juzgadosActualizados = 0;
+    try {
+      juzgadosActualizados = await actualizarJuzgadosDesdeSAC(
+        new Map(coincidencias.filter((e) => e.dependencia).map((e) => [String(e.numeroExpediente).trim(), e.dependencia])),
+      );
+    } catch { /* no es crítico */ }
+
     const partesMensaje = [`Se agregaron ${filasNuevas.length} movimiento(s) nuevo(s) a LexHub.`];
+    if (juzgadosActualizados > 0) partesMensaje.push(`Se actualizó el nombre del juzgado en ${juzgadosActualizados} expediente(s).`);
     if (presentantesCompletados > 0) {
       partesMensaje.push(`Se completó quién presentó en ${presentantesCompletados} escrito(s) ya cargados.`);
     }
