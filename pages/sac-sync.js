@@ -196,6 +196,9 @@ export default function SACSync() {
           <h1>Sincronización con el SAC</h1>
           <p>Trae los movimientos nuevos del Poder Judicial de Córdoba a los expedientes que ya tenés en LexHub.</p>
         </div>
+        <button type="button" className="button button-secondary button-sm" onClick={() => router.push('/sac-importar')}>
+          Expedientes no cargados
+        </button>
       </div>
 
       {/* Estado de conexión */}

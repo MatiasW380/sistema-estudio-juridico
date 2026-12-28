@@ -649,6 +649,7 @@ export default function Home({
           {!cargandoSAC && !errorSAC && noCargadosSAC > 0 && (
             <div className="dash-foot">
               <Info size={14} /> {noCargadosSAC} {noCargadosSAC === 1 ? 'expediente con novedades en el SAC no está cargado' : 'expedientes con novedades en el SAC no están cargados'} en LexHub.
+              <button type="button" className="dash-link" onClick={() => router.push('/sac-importar')}>Ver y agregar</button>
             </div>
           )}
         </div>
@@ -704,6 +705,7 @@ export default function Home({
               <Info size={14} />
               <div>
                 {cedulasNoCargadasSAC} {cedulasNoCargadasSAC === 1 ? 'cédula es de un expediente que no está cargado' : 'cédulas son de expedientes que no están cargados'} en LexHub.
+                <button type="button" className="dash-link" onClick={() => router.push('/sac-importar')}>Agregarlos</button>
                 {listaCedulasNoCargadas.length > 0 && (
                   <details className="dash-details">
                     <summary>Ver cuáles</summary>

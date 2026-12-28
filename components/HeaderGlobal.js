@@ -104,7 +104,7 @@ export default function HeaderGlobal({ userData, onLogout }) {
 
       <nav className="lx-nav">
         <NavLink href="/" icon={<IconHome size={16} />} label="Inicio" activo={activo('/')} />
-        <NavLink href="/sac-sync" icon={<IconSAC size={16} />} label="SAC" activo={activo('/sac-sync')} />
+        <NavLink href="/sac-sync" icon={<IconSAC size={16} />} label="SAC" activo={activo('/sac-sync') || activo('/sac-importar')} />
         <NavLink href="/clientes" icon={<IconUsers size={16} />} label="Clientes" activo={activo('/clientes')} />
         <NavLink href="/expedientes" icon={<IconExpedientes size={16} />} label="Expedientes" activo={activo('/expedientes') || activo('/expediente')} />
         <NavLink href="/agenda" icon={<IconAgenda size={16} />} label="Agenda" activo={activo('/agenda')} />

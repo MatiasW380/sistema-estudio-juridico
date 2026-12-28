@@ -2387,3 +2387,22 @@ button.dash-cobros:not(:disabled):hover { background: var(--color-surface); bord
 .dash-page { max-width: 1680px; padding-left: 24px; padding-right: 24px; }
 .dash-cols { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)) !important; }
 .dash-task-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+/* Importar expedientes del SAC */
+.imp-clientes { margin-top: 18px; display: flex; flex-direction: column; gap: 6px; }
+.imp-hint { font-size: 0.75rem; color: var(--color-text-tertiary); margin: -2px 0 4px; }
+label.imp-opcion {
+  display: flex; align-items: center; gap: 10px; margin: 0;
+  min-height: 42px; padding: 6px 12px;
+  border: 1px solid var(--color-border-light); border-radius: var(--radius-md);
+  font-size: 0.875rem; font-weight: 400; color: var(--color-text-primary); cursor: pointer;
+}
+label.imp-opcion:hover { border-color: var(--color-border-strong); }
+label.imp-opcion.is-active { border-color: #84adff; background: var(--color-cobalt-soft); }
+.imp-opcion input[type='radio'] { width: auto; margin: 0; accent-color: var(--color-cobalt); }
+.imp-opcion-nombre { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.imp-opcion select, .imp-opcion input[type='text'] { height: 32px; padding-top: 0; padding-bottom: 0; }
+button.dash-link:not(:disabled) { height: auto; padding: 0; margin-left: 6px; background: none; border: none; box-shadow: none; color: var(--color-cobalt); font-size: 0.75rem; font-weight: 500; }
+button.dash-link:not(:disabled):hover { background: none; text-decoration: underline; }
+.imp-opcion input[type='radio'] { width: 16px; height: 16px; flex: none; padding: 0; box-shadow: none; }
+.imp-motivo { margin-left: auto; font-size: 0.75rem; color: var(--color-text-tertiary); }
