@@ -20,6 +20,7 @@ import { marcarContenido, lineaPresentante, letraColumna, extraerIdOperacion, fo
 export const config = { maxDuration: 60 };
 
 export default async function handler(req, res) {
+  const inicioRequest = Date.now();
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Método no permitido' });
   }
@@ -92,27 +93,38 @@ export default async function handler(req, res) {
       return { exp, numeroSAC, operaciones, nuevas };
     });
 
-    // 4) Texto real y datos de notificación de cada movimiento nuevo, en
-    //    paralelo, con un límite prudente.
-    const LIMITE_PARALELO = 30;
-    // Más recientes primero: así, si hay más movimientos de los que entran en
-    // una corrida, lo último que pasó nunca queda relegado por lo viejo.
+    // 4) Texto real y datos de notificación de cada movimiento nuevo. Se
+    //    procesan en tandas en paralelo mientras quede tiempo (Vercel corta a
+    //    los 60 s), así una sola corrida trae todo lo que pueda.
+    const TAMANO_TANDA = 20;
+    const PRESUPUESTO_MS = 40000;
+    // Más recientes primero: así, si no entra todo en una corrida, lo último
+    // que pasó nunca queda relegado por lo viejo.
     const todasLasNuevas = porExpediente
       .flatMap((p) => p.nuevas.map((op) => ({ numeroSAC: p.numeroSAC, op })))
       .sort((x, y) => fechaSACaTiempo(y.op.fecha) - fechaSACaTiempo(x.op.fecha));
-    const aBuscar = todasLasNuevas.slice(0, LIMITE_PARALELO);
     const idExpedientePorNumero = new Map(coincidencias.map((e) => [String(e.numeroExpediente).trim(), e.idExpediente]));
 
-    const [textos, masDatosLista] = await Promise.all([
-      Promise.all(aBuscar.map(({ op }) => obtenerTextoDeOperacion(login.cookieJar, op).catch(() => ({ contenido: '' })))),
-      Promise.all(
-        aBuscar.map(({ numeroSAC, op }) =>
-          obtenerMasDatosOperacion(login.cookieJar, idExpedientePorNumero.get(numeroSAC), op.idOperacion, op.esEscrito).catch(
-            () => ({ datos: null }),
+    const aBuscar = [];
+    const textos = [];
+    const masDatosLista = [];
+    for (let i = 0; i < todasLasNuevas.length; i += TAMANO_TANDA) {
+      if (Date.now() - inicioRequest > PRESUPUESTO_MS) break;
+      const tanda = todasLasNuevas.slice(i, i + TAMANO_TANDA);
+      const [t, m] = await Promise.all([
+        Promise.all(tanda.map(({ op }) => obtenerTextoDeOperacion(login.cookieJar, op).catch(() => ({ contenido: '' })))),
+        Promise.all(
+          tanda.map(({ numeroSAC, op }) =>
+            obtenerMasDatosOperacion(login.cookieJar, idExpedientePorNumero.get(numeroSAC), op.idOperacion, op.esEscrito).catch(
+              () => ({ datos: null }),
+            ),
           ),
         ),
-      ),
-    ]);
+      ]);
+      aBuscar.push(...tanda);
+      textos.push(...t);
+      masDatosLista.push(...m);
+    }
 
     const textoPorIdOperacion = new Map();
     const masDatosPorIdOperacion = new Map();
@@ -204,7 +216,7 @@ export default async function handler(req, res) {
       partesMensaje.push(`${omitidosSinTexto.total} se omitieron por no tener texto (operaciones administrativas).`);
     }
     if (noRevisados > 0) {
-      partesMensaje.push(`${noRevisados} quedaron sin revisar por el límite de esta corrida — volvé a sincronizar para completarlos.`);
+      partesMensaje.push(`${noRevisados} quedaron sin revisar porque se acabó el tiempo de esta corrida — volvé a sincronizar para completarlos.`);
     }
 
     return res.status(200).json({
