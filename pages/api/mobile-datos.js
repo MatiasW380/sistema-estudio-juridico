@@ -1,69 +1,59 @@
 // pages/api/mobile-datos.js
-import { getClientes } from '../../lib/googleSheets';
+// Datos para la versión móvil, siempre del usuario de la sesión:
+// clientes con sus expedientes y la agenda (vencidos pendientes + próximos 14 días).
+import { getClientes, getAgenda, parsearFechaArgentina } from '../../lib/googleSheets';
+import { emailDeSesion } from '../../lib/sesion';
+
+// Fecha de hoy en Argentina (UTC-3), en AAAA-MM-DD
+function hoyArgentina(deltaDias = 0) {
+  const d = new Date(Date.now() - 3 * 3600000 + deltaDias * 86400000);
+  return d.toISOString().slice(0, 10);
+}
 
 export default async function handler(req, res) {
+  if (req.method !== 'GET') return res.status(405).json({ error: 'Método no permitido' });
   try {
-    const clientes = await getClientes();
-    
-    if (!clientes || clientes.length === 0) {
-      return res.status(200).json({ clientes: [], expedientes: [] });
-    }
+    const email = emailDeSesion(req);
+    const [clientes, agenda] = await Promise.all([
+      getClientes(email),
+      getAgenda({ usuario: email }).catch(() => []),
+    ]);
 
-    // PASO 1: Deduplicar clientes por nombre normalizado
-    const clientesMap = new Map(); // nombre_normalizado -> nombre_mostrable
-    
-    for (const cliente of clientes) {
-      const nombre = cliente.Nombre_Cliente.trim();
-      
-      // Normalizar: ordenar palabras alfabéticamente
-      const palabras = nombre.split(' ').filter(Boolean);
-      const normalizado = palabras.sort().join(' ').toLowerCase();
-      
-      // Guardar nombre más largo (más completo)
-      if (!clientesMap.has(normalizado) || nombre.length > clientesMap.get(normalizado).length) {
-        clientesMap.set(normalizado, nombre);
-      }
-    }
+    const listaClientes = clientes.map((c) => ({
+      id: c.ID_Cliente,
+      nombre: (c.Nombre_Cliente || '').trim(),
+      telefono: c.Telefono || '',
+      dni: c.DNI || '',
+      expedientes: (c.expedientes || []).filter((e) => e.Numero_SAC).map((e) => ({
+        sac: e.Numero_SAC,
+        caratula: e.Caratula || '',
+        juzgado: e.Juzgado || '',
+        fuero: e.Fuero || '',
+      })),
+    })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
 
-    // PASO 2: Construir lista de clientes únicos
-    const clientesList = Array.from(clientesMap.values()).sort();
+    const hoy = hoyArgentina();
+    const hasta = hoyArgentina(14);
+    const eventos = (agenda || [])
+      .map((e) => ({
+        id: e.ID,
+        tipo: e.Tipo || 'Otro',
+        titulo: e.Titulo || '',
+        descripcion: e['Descripción'] || e.Descripcion || '',
+        fecha: parsearFechaArgentina(e.Fecha),
+        hora: e.Hora || '',
+        lugar: e.Lugar || '',
+        estado: e.Estado || 'Pendiente',
+        sac: e.Numero_SAC || '',
+        cliente: e.Cliente || '',
+      }))
+      .filter((e) => e.fecha && e.estado !== 'Completado' && e.estado !== 'Cancelado')
+      .filter((e) => e.fecha <= hasta && (e.fecha >= hoy || e.estado === 'Pendiente'))
+      .sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
 
-    // PASO 3: Construir expedientes con nombre deduplicado
-    const expedientesData = [];
-    const nombreOriginalANormalizado = new Map();
-    
-    // Mapear nombre original -> normalizado
-    for (const [normalizado, mostrable] of clientesMap.entries()) {
-      nombreOriginalANormalizado.set(mostrable, normalizado);
-    }
-
-    for (const cliente of clientes) {
-      const nombre = cliente.Nombre_Cliente.trim();
-      const nombreNormalizado = nombreOriginalANormalizado.get(nombre) || 
-                                nombre.split(' ').filter(Boolean).sort().join(' ').toLowerCase();
-
-      if (cliente.expedientes && cliente.expedientes.length > 0) {
-        for (const exp of cliente.expedientes) {
-          expedientesData.push({
-            cliente: nombreNormalizado,
-            clienteMostrable: clientesMap.get(nombreNormalizado),
-            sac: exp.Numero_SAC || '',
-            caratula: exp.Caratula || '',
-            juzgado: exp.Juzgado || '',
-            fuero: exp.Fuero || '',
-          });
-        }
-      }
-    }
-
-    console.log(`📱 Mobile: ${clientesList.length} clientes únicos, ${expedientesData.length} expedientes`);
-
-    res.status(200).json({
-      clientes: clientesList,
-      expedientes: expedientesData
-    });
+    return res.status(200).json({ clientes: listaClientes, eventos, hoy });
   } catch (error) {
-    console.error('Error:', error);
-    res.status(500).json({ error: error.message });
+    console.error('❌ /api/mobile-datos:', error);
+    return res.status(500).json({ error: 'No se pudieron cargar los datos' });
   }
 }

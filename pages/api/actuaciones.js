@@ -3,11 +3,13 @@
 
 import { 
   getActuaciones, 
+  getClientes,
   agregarActuacion, 
   getAccessToken,
   formatearFechaArgentina,
   parsearFechaArgentina
 } from '../../lib/googleSheets';
+import { emailDeSesion } from '../../lib/sesion';
 
 const SHEETS_ID = '17YFhMlCPE8AkXJG4Pw6PyzvJuwGgXWKpNc8RTIc7Drc';
 
@@ -21,6 +23,11 @@ export default async function handler(req, res) {
       if (!numeroSAC) {
         return res.status(400).json({ error: 'numeroSAC es obligatorio' });
       }
+      // Solo si el expediente es del usuario (o compartido con él)
+      const clientesUsuario = await getClientes(emailDeSesion(req));
+      const tieneAcceso = clientesUsuario.some((c) => (c.expedientes || []).some((e) => e.Numero_SAC === numeroSAC));
+      if (!tieneAcceso) return res.status(403).json({ error: 'No tenés acceso a este expediente' });
+
       const actuaciones = await getActuaciones(numeroSAC);
       
       // Formatear fechas a DD/MM/AAAA para la salida
