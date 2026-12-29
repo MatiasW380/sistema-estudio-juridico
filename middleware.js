@@ -8,7 +8,8 @@
 import { NextResponse } from 'next/server';
 import { COOKIE_SESION, verificarSesion } from './lib/sesionToken';
 
-const PUBLICAS = ['/login', '/api/login', '/api/logout', '/api/health'];
+// keepalive se protege con su propio secreto (lo llama un servicio externo)
+const PUBLICAS = ['/login', '/api/login', '/api/logout', '/api/health', '/api/sac/keepalive'];
 
 export async function middleware(req) {
   const { pathname } = req.nextUrl;
