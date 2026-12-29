@@ -50,7 +50,14 @@ async function pedirALexHub(ruta, cuerpo) {
 
 async function enviarSesion({ forzar = false } = {}) {
   const valor = await leerCookieSAC();
-  if (!valor) return guardarEstado({ cookieSAC: false, ultimoResultado: 'sin-cookie', mensaje: 'No hay sesión del SAC abierta en este navegador. Entrá al SAC.' });
+  if (!valor) {
+    const nombres = (await chrome.cookies.getAll({ domain: SAC_DOMINIO })).map((c) => c.name);
+    return guardarEstado({
+      cookieSAC: false,
+      ultimoResultado: 'sin-cookie',
+      mensaje: `No encontré la cookie .PROMETEO. Entrá a "SAC para abogados" y volvé a tocar Conectar ahora.${nombres.length ? ` (Cookies del SAC vistas: ${[...new Set(nombres)].join(', ')})` : ' (No veo ninguna cookie del SAC.)'}`,
+    });
+  }
   const { ultimaEnviada } = await chrome.storage.local.get('ultimaEnviada');
   if (!forzar && ultimaEnviada === valor) return null;
   const r = await pedirALexHub('/api/sac/guardar-sesion', { cookie: `.PROMETEO=${valor}` });
