@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<style>
+  body { font: 13px/1.45 -apple-system, "Segoe UI", Inter, Arial, sans-serif; width: 320px; margin: 0; padding: 14px; color: #101828; }
+  h1 { font-size: 15px; margin: 0 0 2px; }
+  .sub { color: #667085; font-size: 12px; margin-bottom: 12px; }
+  label { display: block; font-size: 12px; color: #475467; margin-bottom: 4px; }
+  input { width: 100%; box-sizing: border-box; height: 32px; padding: 0 8px; border: 1px solid #d0d5dd; border-radius: 6px; font-size: 13px; }
+  .fila { display: flex; gap: 6px; margin-top: 10px; }
+  button { flex: 1; height: 32px; border-radius: 6px; border: 1px solid #d0d5dd; background: #fff; font-weight: 600; cursor: pointer; font-size: 12.5px; }
+  button.primario { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .estado { margin-top: 12px; padding: 10px; border-radius: 8px; background: #f2f4f7; font-size: 12.5px; }
+  .estado.ok { background: #ecfdf3; color: #067647; }
+  .estado.error { background: #fef3f2; color: #b42318; }
+  .detalle { color: #667085; font-size: 11.5px; margin-top: 4px; }
+  a { color: #2563eb; }
+</style>
+</head>
+<body>
+  <h1>LexHub – Conexión SAC</h1>
+  <div class="sub">Entrá al SAC en este navegador como siempre: la sesión pasa sola a LexHub.</div>
+
+  <label for="url">Dirección de tu LexHub</label>
+  <input id="url" type="url" placeholder="https://tu-lexhub.vercel.app">
+
+  <div class="fila">
+    <button id="guardar">Guardar dirección</button>
+    <button id="abrirSac">Abrir SAC</button>
+  </div>
+  <div class="fila">
+    <button id="conectar" class="primario">Conectar ahora</button>
+    <button id="probar">Probar conexión</button>
+  </div>
+
+  <div id="estado" class="estado">Cargando…</div>
+  <script src="popup.js"></script>
+</body>
+</html>
