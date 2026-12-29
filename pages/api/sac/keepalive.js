@@ -12,10 +12,14 @@ import { parsearSesionPegada, armarCookieJarDeSesion, obtenerExpedientesConNoved
 export const config = { maxDuration: 30 };
 
 export default async function handler(req, res) {
-  const secreto = process.env.LEXHUB_KEEPALIVE_SECRET || '';
-  const recibido = String(req.query.clave || '') || String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-  if (!secreto || secreto.length < 16 || recibido !== secreto) {
-    return res.status(401).json({ error: 'No autorizado' });
+  const limpiar = (t) => String(t || '').trim().replace(/^['"]+|['"]+$/g, '').trim();
+  const secreto = limpiar(process.env.LEXHUB_KEEPALIVE_SECRET);
+  const recibido = limpiar(req.query.clave) || limpiar(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
+  if (!secreto) {
+    return res.status(401).json({ error: 'No autorizado', motivo: 'Falta la variable LEXHUB_KEEPALIVE_SECRET en Vercel (o falta hacer Redeploy).' });
+  }
+  if (secreto.length < 16 || recibido !== secreto) {
+    return res.status(401).json({ error: 'No autorizado', motivo: 'La clave de la URL no coincide con LEXHUB_KEEPALIVE_SECRET.' });
   }
 
   try {
