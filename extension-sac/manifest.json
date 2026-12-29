@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LexHub – Conexión SAC",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "Pasa tu sesión del SAC a LexHub automáticamente cuando entrás al SAC en este navegador, y la mantiene activa.",
   "permissions": [
     "cookies",

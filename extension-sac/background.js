@@ -8,9 +8,12 @@
 const SAC_DOMINIO = 'justiciacordoba.gob.ar';
 const ALARMA = 'lexhub-mantener-sac';
 
+// Dirección de LexHub por defecto (se puede cambiar desde el popup)
+const LEXHUB_POR_DEFECTO = 'https://sistema-estudio-juridico-dusky.vercel.app';
+
 async function getConfig() {
   const { lexhubUrl } = await chrome.storage.sync.get('lexhubUrl');
-  return { lexhubUrl: (lexhubUrl || '').replace(/\/+$/, '') };
+  return { lexhubUrl: (lexhubUrl || LEXHUB_POR_DEFECTO).replace(/\/+$/, '') };
 }
 
 async function guardarEstado(parcial) {
@@ -109,7 +112,8 @@ function programarAlarma() {
   chrome.alarms.create(ALARMA, { periodInMinutes: 4, delayInMinutes: 0.2 });
 }
 
-chrome.runtime.onInstalled.addListener(programarAlarma);
+// Al instalarla: programar el chequeo y, si el SAC ya está abierto, conectar enseguida
+chrome.runtime.onInstalled.addListener(() => { programarAlarma(); enviarSesion({ forzar: true }); });
 chrome.runtime.onStartup.addListener(programarAlarma);
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === ALARMA) mantenerViva(); });
 

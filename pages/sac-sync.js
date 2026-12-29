@@ -1,12 +1,11 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
+import ExtensionSAC from '../components/ExtensionSAC';
 
 
 export default function SACSync() {
   const router = useRouter();
 
-  const [origenLexHub, setOrigenLexHub] = useState('');
-  useEffect(() => { setOrigenLexHub(window.location.origin); }, []);
   const [usuario, setUsuario] = useState('');
   const [contraseña, setContraseña] = useState('');
   const [emailUsuario, setEmailUsuario] = useState('');
@@ -302,15 +301,8 @@ export default function SACSync() {
               Conectar
             </button>
 
-            <div style={{ marginTop: '18px', padding: '12px 14px', borderRadius: 'var(--radius-md)', background: 'var(--color-info-bg)', border: '1px solid var(--color-info-border)', fontSize: '0.82rem', color: 'var(--color-text-primary)', lineHeight: 1.55 }}>
-              <strong>Recomendado: extensión “LexHub – Conexión SAC”.</strong> Con la extensión instalada, cada vez que entrás al SAC en Chrome
-              la sesión pasa sola a LexHub y se mantiene activa mientras el navegador esté abierto. No hace falta copiar la cookie.
-              <ol style={{ margin: '8px 0 6px', paddingLeft: '18px' }}>
-                <li><a href="/lexhub-conexion-sac.zip" download style={{ color: 'var(--color-cobalt)', fontWeight: 600 }}>Descargá la extensión</a> y descomprimila en una carpeta que no vayas a borrar.</li>
-                <li>En Chrome abrí <code>chrome://extensions</code>, activá <em>Modo de desarrollador</em> (arriba a la derecha) y tocá <em>Cargar extensión sin empaquetar</em>. Elegí esa carpeta.</li>
-                <li>Tocá el ícono de la extensión, pegá la dirección de LexHub (<code>{origenLexHub || 'la dirección de esta página'}</code>) y tocá <em>Guardar dirección</em>.</li>
-                <li>Entrá al SAC como siempre. El ícono muestra ✓ cuando LexHub quedó conectado.</li>
-              </ol>
+            <div style={{ marginTop: '18px' }}>
+              <ExtensionSAC />
             </div>
 
             <details style={{ marginTop: '14px' }}>

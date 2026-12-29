@@ -2537,3 +2537,11 @@ button.dash-link:not(:disabled):hover { background: none; text-decoration: under
 .lx-sug-acciones { display: flex; gap: 6px; flex: none; }
 .lx-sug-btn { padding: 4px 10px; border-radius: var(--radius-sm); font-size: 0.75rem; font-weight: 600; cursor: pointer; border: 1px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text-secondary); white-space: nowrap; }
 .lx-sug-btn.is-primario { border-color: var(--color-cobalt); background: var(--color-cobalt); color: #fff; }
+
+/* Tarjeta de la extensión del SAC */
+.lx-ext-card { padding: 20px 22px; }
+.lx-ext-texto { margin: 6px 0 14px; font-size: 0.875rem; color: var(--color-text-secondary); line-height: 1.55; }
+.lx-ext-botones { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.lx-ext-pasos { margin: 0; padding-left: 20px; font-size: 0.8125rem; color: var(--color-text-primary); line-height: 1.6; }
+.lx-ext-pasos li { margin-bottom: 4px; }
+.lx-ext-nota { margin: 12px 0 0; font-size: 0.75rem; color: var(--color-text-tertiary); }

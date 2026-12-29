@@ -17,7 +17,7 @@ function mostrar(estado) {
 
 async function iniciar() {
   const { lexhubUrl } = await chrome.storage.sync.get('lexhubUrl');
-  $('url').value = lexhubUrl || '';
+  $('url').value = lexhubUrl || 'https://sistema-estudio-juridico-dusky.vercel.app';
   mostrar(await chrome.runtime.sendMessage({ accion: 'estado' }));
 }
 

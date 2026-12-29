@@ -3,6 +3,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
+import ExtensionSAC from '../components/ExtensionSAC';
 
 function parseUserFromCookie(rawCookie = '') {
   const userCookie = rawCookie
@@ -142,7 +143,8 @@ export default function PerfilPage({ usuarioEmail }) {
         <p style={{ margin: 0 }}>Información profesional y de contacto</p>
       </div>
 
-      <div style={{ maxWidth: '500px' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '32px', alignItems: 'flex-start' }}>
+      <div style={{ flex: '1 1 420px', maxWidth: '500px' }}>
         <form onSubmit={handleSubmit}>
           {error && (
             <div style={{ backgroundColor: '#fee2e2', color: '#991b1b', padding: '12px', borderRadius: '6px', marginBottom: '16px', border: '1px solid #fca5a5' }}>
@@ -218,6 +220,10 @@ export default function PerfilPage({ usuarioEmail }) {
             </button>
           </div>
         </form>
+      </div>
+      <div style={{ flex: '1 1 420px', maxWidth: '560px' }}>
+        <ExtensionSAC />
+      </div>
       </div>
     </div>
   );
