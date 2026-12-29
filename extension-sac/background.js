@@ -23,9 +23,31 @@ async function guardarEstado(parcial) {
   return nuevo;
 }
 
+const URLS_SAC = [
+  'https://www.justiciacordoba.gob.ar/',
+  'https://www.justiciacordoba.gob.ar/JusticiaCordoba/',
+  'https://www.justiciacordoba.gob.ar/marcopolonet/',
+  'https://justiciacordoba.gob.ar/',
+];
+
+// Todas las cookies del SAC, incluidas las "particionadas" (Chrome las separa)
+async function todasLasCookiesSAC() {
+  let lista = [];
+  try { lista = await chrome.cookies.getAll({ domain: SAC_DOMINIO, partitionKey: {} }); } catch { /* Chrome viejo */ }
+  try { lista = lista.concat(await chrome.cookies.getAll({ domain: SAC_DOMINIO })); } catch { /* nada */ }
+  return lista;
+}
+
 async function leerCookieSAC() {
-  const cookies = await chrome.cookies.getAll({ domain: SAC_DOMINIO });
-  const c = cookies.find((x) => x.name.toUpperCase() === '.PROMETEO');
+  // 1) pedirla por nombre en cada dirección del SAC
+  for (const url of URLS_SAC) {
+    try {
+      const c = await chrome.cookies.get({ url, name: '.PROMETEO' });
+      if (c?.value) return c.value;
+    } catch { /* sigue */ }
+  }
+  // 2) buscarla entre todas
+  const c = (await todasLasCookiesSAC()).find((x) => x.name.toUpperCase() === '.PROMETEO' && x.value);
   return c ? c.value : null;
 }
 
@@ -51,7 +73,7 @@ async function pedirALexHub(ruta, cuerpo) {
 async function enviarSesion({ forzar = false } = {}) {
   const valor = await leerCookieSAC();
   if (!valor) {
-    const nombres = (await chrome.cookies.getAll({ domain: SAC_DOMINIO })).map((c) => c.name);
+    const nombres = (await todasLasCookiesSAC()).map((c) => `${c.name}${c.httpOnly ? '[H]' : ''}${c.partitionKey ? '[P]' : ''}@${c.domain}`);
     return guardarEstado({
       cookieSAC: false,
       ultimoResultado: 'sin-cookie',
