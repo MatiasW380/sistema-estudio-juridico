@@ -1,11 +1,14 @@
 // pages/expediente/[sac].js
 // Página de detalle de un expediente con actuaciones, plazos y herramientas IA
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { useRouter } from 'next/router';
 import { getActuaciones, getClientes, getPerfilUsuario, formatearFechaArgentina, parsearFechaArgentina } from '../../lib/googleSheets';
 import { clasificarActuacion, CATEGORIAS, OPCIONES_PRESENTANTE } from '../../lib/actuaciones';
 import EditorTexto from '../../components/EditorTexto';
+import CalculadoraPlazo from '../../components/CalculadoraPlazo';
+import DiasInhabilesModal from '../../components/DiasInhabilesModal';
+import { detectarPlazos, calcularVencimiento, aISODesdeTexto, aISO, isoADDMM } from '../../lib/diasHabiles';
 import {
   ArrowLeft, ArrowDownUp, CalendarPlus, ChevronDown, FileDown, FileText, Paperclip, Pencil,
   Plus, RefreshCw, Share2, Sparkles, Star, Trash2, X,
@@ -179,6 +182,10 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
   // Estados para IA
   const [soloImportantes, setSoloImportantes] = useState(false);
   const [masViejasPrimero, setMasViejasPrimero] = useState(false);
+  const [busquedaAct, setBusquedaAct] = useState('');
+  const [diasInhabiles, setDiasInhabiles] = useState([]);
+  const [mostrarInhabiles, setMostrarInhabiles] = useState(false);
+  const [sugDescartadas, setSugDescartadas] = useState([]);
   const [mostrarMenuPDF, setMostrarMenuPDF] = useState(false);
   const [sincronizandoSAC, setSincronizandoSAC] = useState(false);
   const [generandoPDF, setGenerandoPDF] = useState(false);
@@ -246,12 +253,62 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
     cargarActuaciones();
   }, [sac]);
 
-  // Cargar plazos al entrar a la pestaña
+  // Cargar plazos al entrar (sirven también para no repetir sugerencias)
   useEffect(() => {
-    if (activeTab === 'plazos') {
-      cargarPlazos();
-    }
+    cargarPlazos();
   }, [activeTab, sac]);
+
+  // Días inhábiles extra y sugerencias descartadas
+  useEffect(() => {
+    fetch('/api/dias-inhabiles').then((r) => r.json()).then((d) => setDiasInhabiles(d.dias || [])).catch(() => {});
+    try { setSugDescartadas(JSON.parse(window.localStorage.getItem(`sug_plazos_${sac}`) || '[]')); } catch { setSugDescartadas([]); }
+  }, [sac]);
+
+  const descartarSugerencia = (clave) => {
+    setSugDescartadas((prev) => {
+      const nuevo = [...new Set([...prev, clave])].slice(-300);
+      try { window.localStorage.setItem(`sug_plazos_${sac}`, JSON.stringify(nuevo)); } catch { /* sin storage */ }
+      return nuevo;
+    });
+  };
+
+  // Posibles plazos y audiencias detectados en las actuaciones de los últimos 45 días
+  const sugerenciasPlazos = useMemo(() => {
+    const hoy = aISO(new Date());
+    const limite = aISO(new Date(Date.now() - 45 * 86400000));
+    const fechasAgendadas = new Set((plazos || []).map((p) => aISODesdeTexto(p.Fecha)).filter(Boolean));
+    const lista = [];
+    (actuaciones || []).forEach((act) => {
+      const fechaAct = aISODesdeTexto(act.Fecha);
+      if (!fechaAct || fechaAct < limite) return;
+      detectarPlazos(String(act.Contenido || '').replace(/^\[SAC:[^\]]+\]\s*/, ''), fechaAct).forEach((sug) => {
+        const vence = sug.tipo === 'Plazo'
+          ? calcularVencimiento(fechaAct, sug.dias, { habiles: sug.habiles, extras: diasInhabiles }).fecha
+          : sug.fecha;
+        if (!vence || vence < hoy) return;
+        const clave = `${fechaAct}|${sug.tipo}|${sug.titulo}|${sug.dias || sug.fecha}`;
+        if (sugDescartadas.includes(clave) || fechasAgendadas.has(vence)) return;
+        lista.push({ ...sug, clave, fechaAct, vence, tipoAct: act.Tipo || '' });
+      });
+    });
+    return lista.sort((a, b) => a.vence.localeCompare(b.vence));
+  }, [actuaciones, plazos, diasInhabiles, sugDescartadas]);
+
+  const agregarPlazoDesdeSugerencia = (sug) => {
+    setMensaje('');
+    setPlazoSeleccionado({
+      ID: `NEW_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+      Numero_SAC: sac,
+      Tipo: sug.tipo === 'Audiencia' ? 'Audiencia' : 'Plazo',
+      Titulo: sug.titulo,
+      Descripcion: `Detectado en la actuación del ${isoADDMM(sug.fechaAct)}: "${sug.frase}"${sug.tipo === 'Plazo' ? `\nCalculado desde la fecha del decreto (${isoADDMM(sug.fechaAct)}); ajustá si te notificaron otro día.` : ''}`,
+      Fecha: sug.vence,
+      Hora: sug.hora || '',
+      Estado: 'Pendiente',
+      _sugerencia: sug,
+    });
+    setMostrarModalEditarPlazo(true);
+  };
 
   // Cargar comentarios cuando monta la ficha (para mostrar badge)
   useEffect(() => {
@@ -564,6 +621,78 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
     if (!limpio) return '';
     if (limpio.length <= maxChars) return limpio;
     return limpio.substring(0, maxChars) + '...';
+  };
+
+  // ---- Búsqueda por palabra dentro de las actuaciones ----
+  const palabrasBusqueda = busquedaAct
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .split(/\s+/).filter((p) => p.length >= 2);
+
+  // Normaliza carácter por carácter para poder ubicar las coincidencias en el texto original
+  const indiceNormalizado = (texto) => {
+    let norm = '';
+    const mapa = [];
+    for (let i = 0; i < texto.length; i += 1) {
+      const c = texto[i].normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      for (let k = 0; k < c.length; k += 1) { norm += c[k]; mapa.push(i); }
+    }
+    return { norm, mapa };
+  };
+
+  const coincideBusqueda = (act) => {
+    if (palabrasBusqueda.length === 0) return true;
+    const base = `${act.Tipo || ''} ${act.Fecha || ''} ${act.Origen || ''} ${limpiarMarcadorSAC(act.Contenido) || ''}`
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    return palabrasBusqueda.every((p) => base.includes(p));
+  };
+
+  // Devuelve el texto con las palabras buscadas resaltadas
+  const resaltar = (texto) => {
+    if (!texto || palabrasBusqueda.length === 0) return texto;
+    const { norm, mapa } = indiceNormalizado(texto);
+    const tramos = [];
+    palabrasBusqueda.forEach((p) => {
+      let desde = 0;
+      while (true) {
+        const i = norm.indexOf(p, desde);
+        if (i === -1) break;
+        tramos.push([mapa[i], mapa[i + p.length - 1] + 1]);
+        desde = i + p.length;
+      }
+    });
+    if (tramos.length === 0) return texto;
+    tramos.sort((a, b) => a[0] - b[0]);
+    const unidos = [];
+    tramos.forEach((t) => {
+      const ult = unidos[unidos.length - 1];
+      if (ult && t[0] <= ult[1]) ult[1] = Math.max(ult[1], t[1]); else unidos.push([...t]);
+    });
+    const partes = [];
+    let pos = 0;
+    unidos.forEach(([a, b], k) => {
+      if (a > pos) partes.push(texto.slice(pos, a));
+      partes.push(<mark key={k} className="exp-mark">{texto.slice(a, b)}</mark>);
+      pos = b;
+    });
+    if (pos < texto.length) partes.push(texto.slice(pos));
+    return partes;
+  };
+
+  // Fragmento del texto alrededor de la primera coincidencia
+  const fragmentoBusqueda = (contenido, ancho = 220) => {
+    const limpio = limpiarMarcadorSAC(contenido) || '';
+    if (palabrasBusqueda.length === 0) return null;
+    const { norm, mapa } = indiceNormalizado(limpio);
+    let primera = -1;
+    palabrasBusqueda.forEach((p) => {
+      const i = norm.indexOf(p);
+      if (i !== -1 && (primera === -1 || i < primera)) primera = i;
+    });
+    if (primera === -1) return null;
+    const centro = mapa[primera];
+    const ini = Math.max(0, centro - Math.floor(ancho / 3));
+    const fin = Math.min(limpio.length, ini + ancho);
+    return `${ini > 0 ? '…' : ''}${limpio.slice(ini, fin)}${fin < limpio.length ? '…' : ''}`;
   };
 
   const getTipoColor = (tipo) => {
@@ -1108,6 +1237,7 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
 
         const resultado = await response.json();
         if (resultado.success) {
+          if (plazoSeleccionado._sugerencia) descartarSugerencia(plazoSeleccionado._sugerencia.clave);
           setMensaje('✅ Plazo creado correctamente');
           setMostrarModalEditarPlazo(false);
           // Recargar la página para mostrar el plazo nuevo
@@ -1469,15 +1599,58 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
               </div>
             )}
 
+            {sugerenciasPlazos.length > 0 && (
+              <div className="lx-sug">
+                <div className="lx-sug-head">
+                  <span>⏰ Posibles plazos detectados en decretos recientes ({sugerenciasPlazos.length})</span>
+                </div>
+                {sugerenciasPlazos.slice(0, 6).map((sug) => (
+                  <div key={sug.clave} className="lx-sug-item">
+                    <div className="lx-sug-texto">
+                      <div className="lx-sug-titulo">
+                        {sug.titulo} · {sug.tipo === 'Audiencia'
+                          ? `${isoADDMM(sug.vence)}${sug.hora ? ` ${sug.hora} hs` : ''}`
+                          : `vence aprox. ${isoADDMM(sug.vence)}`}
+                      </div>
+                      <div className="lx-sug-frase">
+                        {sug.tipo === 'Plazo' ? `Contado desde el decreto del ${isoADDMM(sug.fechaAct)}. ` : `Decreto del ${isoADDMM(sug.fechaAct)}. `}
+                        “{sug.frase}”
+                      </div>
+                    </div>
+                    <div className="lx-sug-acciones">
+                      <button type="button" className="lx-sug-btn is-primario" onClick={() => agregarPlazoDesdeSugerencia(sug)}>Agregar a Agenda</button>
+                      <button type="button" className="lx-sug-btn" onClick={() => descartarSugerencia(sug.clave)} title="No volver a mostrar">Descartar</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {/* Feed de actuaciones */}
             <div className="exp-feed-head">
               <h2 className="exp-feed-title">
                 Historial
                 <span className="lx-tab-count">
-                  {soloImportantes ? `${actuaciones.filter((a) => a.Importante === 'SI').length} de ${actuaciones.length}` : actuaciones.length}
+                  {(soloImportantes || palabrasBusqueda.length > 0)
+                    ? `${actuaciones.filter((a) => (!soloImportantes || a.Importante === 'SI') && coincideBusqueda(a)).length} de ${actuaciones.length}`
+                    : actuaciones.length}
                 </span>
               </h2>
               <div className="exp-feed-tools">
+                <div className="exp-feed-search">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+                  <input
+                    type="text"
+                    value={busquedaAct}
+                    onChange={(e) => setBusquedaAct(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Escape') setBusquedaAct(''); }}
+                    placeholder="Buscar en las actuaciones…"
+                    aria-label="Buscar en las actuaciones"
+                  />
+                  {busquedaAct && (
+                    <button type="button" className="exp-feed-search-clear" onClick={() => setBusquedaAct('')} title="Borrar búsqueda" aria-label="Borrar búsqueda">×</button>
+                  )}
+                </div>
                 <button
                   type="button"
                   className="button button-secondary button-sm"
@@ -1498,13 +1671,18 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
             {soloImportantes && actuaciones.filter((a) => a.Importante === 'SI').length === 0 && (
               <div className="lx-empty">Todavía no marcaste ninguna actuación como importante. Usá la estrella de cada una.</div>
             )}
+            {palabrasBusqueda.length > 0 && actuaciones.length > 0 && !actuaciones.some((a) => (!soloImportantes || a.Importante === 'SI') && coincideBusqueda(a)) && (
+              <div className="lx-empty">Ninguna actuación contiene “{busquedaAct.trim()}”{soloImportantes ? ' entre las importantes' : ''}.</div>
+            )}
             {actuaciones.length === 0 ? (
               <div className="lx-empty">No hay actuaciones registradas para este expediente.</div>
             ) : (
               <div className="exp-feed">
                 {(masViejasPrimero ? [...actuaciones].map((act, index) => ({ act, index })).reverse() : actuaciones.map((act, index) => ({ act, index }))).map(({ act, index }) => {
                   if (soloImportantes && act.Importante !== 'SI') return null;
-                  const resumen = getResumen(act.Contenido, 200);
+                  if (!coincideBusqueda(act)) return null;
+                  const fragmento = fragmentoBusqueda(act.Contenido);
+                  const resumen = fragmento || getResumen(act.Contenido, 200);
                   const estaExpandido = expandidos[index] || false;
                   const tieneMas = limpiarMarcadorSAC(act.Contenido).length > 200;
                   const esBorrador = act.Es_Borrador === 'SI';
@@ -1641,7 +1819,7 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
                             <div className="act-body">
                               {resumen ? (
                                 <>
-                                  {resumen}
+                                  {resaltar(resumen)}
                                   {tieneMas && <span className="act-more"> Leer más</span>}
                                 </>
                               ) : (
@@ -1652,7 +1830,7 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
 
                           {estaExpandido && act.Contenido && (
                             <div className="act-full" onClick={(e) => e.stopPropagation()}>
-                              {limpiarMarcadorSAC(act.Contenido)}
+                              {resaltar(limpiarMarcadorSAC(act.Contenido))}
                             </div>
                           )}
 
@@ -2132,6 +2310,16 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
                 </div>
               </div>
 
+              <CalculadoraPlazo
+                key={plazoSeleccionado.ID}
+                extras={diasInhabiles}
+                desdeInicial={plazoSeleccionado._sugerencia?.tipo === 'Plazo' ? plazoSeleccionado._sugerencia.fechaAct : ''}
+                diasIniciales={plazoSeleccionado._sugerencia?.dias || ''}
+                habilesInicial={plazoSeleccionado._sugerencia ? plazoSeleccionado._sugerencia.habiles !== false : true}
+                onUsar={(fecha) => setPlazoSeleccionado((p) => ({ ...p, Fecha: fecha }))}
+                onAdministrar={() => setMostrarInhabiles(true)}
+              />
+
               <div style={{ marginTop: '15px' }}>
                 <label><strong>Título</strong></label>
                 <input
@@ -2179,9 +2367,11 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
                 <button type="submit" className="button button-primary button-sm" disabled={cargando}>
                   {cargando ? 'Guardando...' : '💾 Guardar Cambios'}
                 </button>
-                <button type="button" onClick={handleEliminarPlazo} className="button button-danger button-sm">
-                  Eliminar Eliminar
-                </button>
+                {!(plazoSeleccionado.ID && String(plazoSeleccionado.ID).startsWith('NEW_')) && (
+                  <button type="button" onClick={handleEliminarPlazo} className="button button-danger button-sm">
+                    Eliminar
+                  </button>
+                )}
                 <button type="button" onClick={() => { setMostrarModalEditarPlazo(false); setMensaje(''); }} className="button button-secondary button-sm">
                   Cerrar
                 </button>
@@ -2189,6 +2379,10 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
             </form>
           </div>
         </div>
+      )}
+
+      {mostrarInhabiles && (
+        <DiasInhabilesModal dias={diasInhabiles} onCambio={setDiasInhabiles} onCerrar={() => setMostrarInhabiles(false)} />
       )}
 
       {mensajeIA && (

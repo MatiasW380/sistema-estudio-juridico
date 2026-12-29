@@ -5,6 +5,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import '../styles/globals.css';
 import HeaderGlobal from '../components/HeaderGlobal';
+import BuscadorGlobal from '../components/BuscadorGlobal';
 
 function MyApp({ Component, pageProps }) {
   const router = useRouter();
@@ -59,6 +60,9 @@ function MyApp({ Component, pageProps }) {
     <>
       {shouldShowHeader && (
         <HeaderGlobal userData={userData} onLogout={handleLogout} />
+      )}
+      {shouldShowHeader && (
+        <BuscadorGlobal />
       )}
       <div
         style={{

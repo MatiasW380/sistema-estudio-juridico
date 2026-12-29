@@ -62,6 +62,8 @@ const cliente = todosLosClientes.find(
 export default function FichaCliente({ cliente, expedientes }) {
   const [activeTab, setActiveTab] = useState('datos');
   const [movEditando, setMovEditando] = useState(null);
+  const [recordatorio, setRecordatorio] = useState(null); // { texto, telefono }
+  const [copiado, setCopiado] = useState(false);
   const [guardandoMov, setGuardandoMov] = useState(false);
   const [mensajeMov, setMensajeMov] = useState('');
   const [montoPago, setMontoPago] = useState('');
@@ -500,6 +502,52 @@ export default function FichaCliente({ cliente, expedientes }) {
   const iniciales = (cliente.Nombre_Cliente || '')
     .split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join('') || '?';
   const pesos = (n) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2 }).format(n || 0);
+
+  // ---- Recordatorio de pago por WhatsApp ----
+  // Convierte un teléfono argentino a formato internacional (549 + área + número)
+  const telefonoWhatsApp = (tel) => {
+    let d = String(tel || '').replace(/\D/g, '');
+    if (!d) return '';
+    if (d.startsWith('54')) d = d.slice(2);
+    if (d.startsWith('9')) d = d.slice(1);
+    if (d.startsWith('0')) d = d.slice(1);
+    if (d.length === 12) {
+      // quitar el "15" después del código de área (2, 3 o 4 dígitos)
+      for (const largoArea of [3, 4, 2]) {
+        if (d.slice(largoArea, largoArea + 2) === '15') { d = d.slice(0, largoArea) + d.slice(largoArea + 2); break; }
+      }
+    }
+    if (d.length === 7) d = `351${d}`; // número local sin característica: se asume Córdoba
+    return d.length === 10 ? `549${d}` : '';
+  };
+
+  const armarRecordatorio = () => {
+    const pendientes = movimientos
+      .map((m) => ({ m, falta: (parseFloat(m.Monto_Total) || 0) - (parseFloat(m.Monto_Pagado) || 0) }))
+      .filter(({ falta }) => falta > 0.009)
+      .sort((a, b) => String(parsearFechaArgentina(a.m.Fecha_Vencimiento) || '9999').localeCompare(String(parsearFechaArgentina(b.m.Fecha_Vencimiento) || '9999')));
+    const total = Math.max(saldo?.saldo || 0, 0);
+    const lineas = pendientes.map(({ m, falta }) => {
+      const vence = m.Fecha_Vencimiento ? formatearFechaArgentina(m.Fecha_Vencimiento) : '';
+      const concepto = m.Concepto || (m.Categoria || 'Honorarios').replace(/_/g, ' ');
+      return `• ${concepto}: ${pesos(falta)}${vence ? ` (vence el ${vence})` : ''}`;
+    });
+    const texto = [
+      `Hola, ¿cómo estás? Te escribo del estudio para recordarte ${pendientes.length === 1 ? 'el pago pendiente' : 'los pagos pendientes'} de honorarios:`,
+      '',
+      ...(lineas.length ? lineas : ['• (sin cuotas pendientes)']),
+      '',
+      `Total pendiente: ${pesos(total)}.`,
+      '',
+      'Cualquier consulta, quedo a disposición. ¡Saludos!',
+    ].join('\n');
+    setCopiado(false);
+    setRecordatorio({ texto, telefono: telefonoWhatsApp(cliente?.Telefono) });
+  };
+
+  const copiarRecordatorio = async () => {
+    try { await navigator.clipboard.writeText(recordatorio.texto); setCopiado(true); setTimeout(() => setCopiado(false), 2000); } catch { setCopiado(false); }
+  };
   const alerta = (m) => (
     <div className={`alert ${m.includes('✅') ? 'alert-success' : 'alert-urgent'}`} style={{ marginTop: '16px', marginBottom: 0 }}>{m}</div>
   );
@@ -951,7 +999,50 @@ export default function FichaCliente({ cliente, expedientes }) {
               </div>
             </div>
           )}
-          <h2 className="exp-feed-title" style={{ margin: '8px 0 12px' }}>Movimientos</h2>
+          {recordatorio && (
+            <div className="lx-modal-overlay" onClick={() => setRecordatorio(null)}>
+              <div className="lx-modal" onClick={(e) => e.stopPropagation()}>
+                <div className="lx-modal-head">
+                  <h2>Recordatorio de pago</h2>
+                  <button type="button" className="lx-icon-btn" onClick={() => setRecordatorio(null)} aria-label="Cerrar"><X size={18} /></button>
+                </div>
+                <div className="lx-modal-body">
+                  <label>Mensaje (podés editarlo)</label>
+                  <textarea
+                    rows={11}
+                    value={recordatorio.texto}
+                    onChange={(e) => setRecordatorio({ ...recordatorio, texto: e.target.value })}
+                    style={{ width: '100%', fontSize: '0.875rem', lineHeight: 1.5 }}
+                  />
+                  <div className="dash-hint" style={{ marginTop: '8px' }}>
+                    {recordatorio.telefono
+                      ? `Se abrirá WhatsApp con el número +${recordatorio.telefono}.`
+                      : 'No hay un teléfono válido cargado: WhatsApp se abrirá para que elijas el contacto.'}
+                  </div>
+                </div>
+                <div className="lx-modal-actions">
+                  <button type="button" className="button button-secondary button-sm" onClick={copiarRecordatorio}>{copiado ? '✓ Copiado' : 'Copiar texto'}</button>
+                  <a
+                    className="button button-sm button-success"
+                    style={{ textDecoration: 'none' }}
+                    href={`https://wa.me/${recordatorio.telefono}?text=${encodeURIComponent(recordatorio.texto)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Abrir WhatsApp
+                  </a>
+                </div>
+              </div>
+            </div>
+          )}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '8px 0 12px', gap: '8px' }}>
+            <h2 className="exp-feed-title" style={{ margin: 0 }}>Movimientos</h2>
+            {(saldo?.saldo || 0) > 0.009 && (
+              <button type="button" className="button button-secondary button-sm" onClick={armarRecordatorio} title="Armar un mensaje de WhatsApp con lo pendiente">
+                💬 Recordatorio por WhatsApp
+              </button>
+            )}
+          </div>
           {movimientos.length === 0 ? (
             <div className="lx-empty">No hay movimientos registrados para este cliente.</div>
           ) : (

@@ -4,6 +4,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/router';
 import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, Clock, ListTodo, MapPin, Plus, Trash2, X } from 'lucide-react';
+import CalculadoraPlazo from '../components/CalculadoraPlazo';
+import DiasInhabilesModal from '../components/DiasInhabilesModal';
 import { getAgenda, getTareasPendientes, getClientes, formatearFechaArgentina, parsearFechaArgentina, getFechaHoyISO } from '../lib/googleSheets';
 
 function parseUserFromCookie(rawCookie = '') {
@@ -101,6 +103,11 @@ export default function AgendaPage({ eventos: eventosIniciales, tareas: tareasIn
   const [mesActual, setMesActual] = useState(new Date());
   const router = useRouter();
 
+  const [diasInhabiles, setDiasInhabiles] = useState([]);
+  const [mostrarInhabiles, setMostrarInhabiles] = useState(false);
+  useEffect(() => {
+    fetch('/api/dias-inhabiles').then((r) => r.json()).then((d) => setDiasInhabiles(d.dias || [])).catch(() => {});
+  }, []);
   const [nuevoEvento, setNuevoEvento] = useState({
     tipo: 'Otro',
     titulo: '',
@@ -445,6 +452,13 @@ export default function AgendaPage({ eventos: eventosIniciales, tareas: tareasIn
               {campo('N.º SAC', <input type="text" name="numeroSAC" value={nuevoEvento.numeroSAC} onChange={handleChange} placeholder="Ej: 123456" />)}
               {campo('Cliente', <input type="text" name="cliente" value={nuevoEvento.cliente} onChange={handleChange} placeholder="Nombre del cliente" />)}
             </div>
+            {(nuevoEvento.tipo === 'Plazo' || nuevoEvento.tipo === 'Vencimiento') && (
+              <CalculadoraPlazo
+                extras={diasInhabiles}
+                onUsar={(fecha) => setNuevoEvento((prev) => ({ ...prev, fecha }))}
+                onAdministrar={() => setMostrarInhabiles(true)}
+              />
+            )}
             <div className="lx-modal-stack">
               {campo('Título *', <input type="text" name="titulo" value={nuevoEvento.titulo} onChange={handleChange} placeholder="Ej: Contestar demanda" required />)}
               {campo('Descripción', <textarea className="textarea-sm" name="descripcion" value={nuevoEvento.descripcion} onChange={handleChange} placeholder="Detalles del evento…" />)}
@@ -465,6 +479,10 @@ export default function AgendaPage({ eventos: eventosIniciales, tareas: tareasIn
             </div>
           </form>
         </div>
+      )}
+
+      {mostrarInhabiles && (
+        <DiasInhabilesModal dias={diasInhabiles} onCambio={setDiasInhabiles} onCerrar={() => setMostrarInhabiles(false)} />
       )}
 
       {mostrarModal && eventoSeleccionado && (

@@ -17,6 +17,7 @@ import {
 export default function HeaderGlobal({ userData, onLogout }) {
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
+  const [menuAbierto, setMenuAbierto] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -120,11 +121,36 @@ export default function HeaderGlobal({ userData, onLogout }) {
             SAC
           </Link>
         )}
+        <button
+          type="button"
+          className="lx-search-btn"
+          onClick={() => window.dispatchEvent(new Event('lexhub:buscar'))}
+          title="Buscar cliente o expediente (Ctrl+K)"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+          <span className="lx-search-label">Buscar</span>
+          <kbd className="lx-busq-kbd">Ctrl K</kbd>
+        </button>
         {userData?.email && (
-          <>
-            <span className="lx-avatar" title={userData.email}>{iniciales}</span>
-            <span className="lx-username">{nombre}</span>
-          </>
+          <div className="lx-user-menu-wrap">
+            <button type="button" className="lx-user-btn" onClick={() => setMenuAbierto((v) => !v)} title={userData.email}>
+              <span className="lx-avatar">{iniciales}</span>
+              <span className="lx-username">{nombre}</span>
+            </button>
+            {menuAbierto && (
+              <>
+                <div className="lx-user-menu-backdrop" onClick={() => setMenuAbierto(false)} />
+                <div className="lx-user-menu">
+                  <div className="lx-user-menu-email">{userData.email}</div>
+                  <Link href="/perfil" className="lx-user-menu-item" onClick={() => setMenuAbierto(false)}>Mi perfil</Link>
+                  {userData.rol === 'admin' && (
+                    <Link href="/usuarios" className="lx-user-menu-item" onClick={() => setMenuAbierto(false)}>Usuarios</Link>
+                  )}
+                  <button type="button" className="lx-user-menu-item" onClick={() => { setMenuAbierto(false); onLogout(); }}>Cerrar sesión</button>
+                </div>
+              </>
+            )}
+          </div>
         )}
         <button className="button-ghost button-sm" onClick={onLogout} title="Cerrar sesión" style={{ gap: '6px' }}>
           <IconSalir size={15} />
