@@ -4,8 +4,11 @@
 // hábiles automático, para no arriesgar errores.
 
 import { agregarPlazo, parsearFechaArgentina } from '../../../lib/googleSheets';
+import { emailDeSesion } from '../../../lib/sesion';
 
 export default async function handler(req, res) {
+  // El usuario sale SIEMPRE de la sesión verificada, nunca del pedido
+  req.body = { ...(req.body && typeof req.body === 'object' ? req.body : {}), email: emailDeSesion(req) };
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Método no permitido' });
   }

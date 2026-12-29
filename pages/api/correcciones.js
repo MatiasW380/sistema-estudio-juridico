@@ -1,6 +1,7 @@
 // pages/api/correcciones.js
 // API para guardar correcciones de IA
 
+import { emailDeSesion } from '../../lib/sesion';
 import { guardarCorreccionIA } from '../../lib/googleSheets';
 
 export default async function handler(req, res) {
@@ -12,6 +13,8 @@ export default async function handler(req, res) {
 
   try {
     const { numeroSAC, tipo, promptOriginal, textoGenerado, textoCorregido, usuario } = req.body;
+    // El usuario sale de la sesión, no del pedido
+    const usuarioSesion = emailDeSesion(req);
 
     if (!numeroSAC || !textoGenerado || !textoCorregido) {
       return res.status(400).json({ error: 'numeroSAC, textoGenerado y textoCorregido son obligatorios' });
@@ -23,7 +26,7 @@ export default async function handler(req, res) {
       promptOriginal || '',
       textoGenerado,
       textoCorregido,
-      usuario || ''
+      usuarioSesion || usuario || ''
     );
 
     if (resultado) {

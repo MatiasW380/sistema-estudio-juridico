@@ -5,6 +5,7 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { getClientes, getActuaciones, getPerfilUsuario } from '../../lib/googleSheets';
 import { clasificarActuacion } from '../../lib/actuaciones';
+import { emailDeSesion } from '../../lib/sesion';
 import { formatearFechaArgentina } from '../../lib/googleSheets';
 
 export const config = { maxDuration: 30 };
@@ -84,7 +85,8 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { numeroSAC, email } = req.query;
+    const { numeroSAC } = req.query;
+    const email = emailDeSesion(req);
     const soloImportantes = req.query.soloImportantes === '1';
 
     if (!numeroSAC || !email) {

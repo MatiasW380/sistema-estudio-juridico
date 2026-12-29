@@ -5,9 +5,6 @@ import { useState } from 'react';
 import { useRouter } from 'next/router';
 import LogoLexHub from '../components/LogoLexHub';
 
-const FALLBACK_EMAIL = 'matiasbaronetto@gmail.com';
-const FALLBACK_PIN = '3543';
-
 function normalizeEmail(value) {
   return (value || '').toString().trim().toLowerCase();
 }
@@ -39,39 +36,19 @@ export default function LoginPage() {
     }
 
     try {
-      // 1) Intento API
       const res = await fetch('/api/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: emailNorm, pin }),
       });
-
-      const data = await res.json();
-
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data?.usuario) {
-        document.cookie = `user=${encodeURIComponent(JSON.stringify(data.usuario))}; path=/; max-age=86400; samesite=lax`;
-        router.push('/');
+        // La sesión la guarda el servidor en una cookie segura; recarga completa
+        window.location.href = '/';
         return;
       }
-
-      // 2) Fallback final del front (si API cae o responde error)
-      if (emailNorm === FALLBACK_EMAIL && pin === FALLBACK_PIN) {
-        const usuarioFallback = { email: FALLBACK_EMAIL, rol: 'admin', activo: 'SI' };
-        document.cookie = `user=${encodeURIComponent(JSON.stringify(usuarioFallback))}; path=/; max-age=86400; samesite=lax`;
-        router.push('/');
-        return;
-      }
-
       setError(data?.error || 'Usuario o PIN incorrectos');
     } catch (err) {
-      // 3) Si explota fetch, igual permitir tu usuario fijo
-      if (emailNorm === FALLBACK_EMAIL && pin === FALLBACK_PIN) {
-        const usuarioFallback = { email: FALLBACK_EMAIL, rol: 'admin', activo: 'SI' };
-        document.cookie = `user=${encodeURIComponent(JSON.stringify(usuarioFallback))}; path=/; max-age=86400; samesite=lax`;
-        router.push('/');
-        return;
-      }
-
       setError('Error al iniciar sesión: ' + (err?.message || 'desconocido'));
     } finally {
       setCargando(false);

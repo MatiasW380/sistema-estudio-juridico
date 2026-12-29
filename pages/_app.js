@@ -45,10 +45,11 @@ function MyApp({ Component, pageProps }) {
     setIsLoading(false);
   }, []);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try { await fetch('/api/logout', { method: 'POST' }); } catch { /* igual se sale */ }
     document.cookie = 'user=; path=/; max-age=0';
     setUserData(null);
-    router.push('/login');
+    window.location.href = '/login';
   };
 
   // Agregar padding-top al body si el header está visible

@@ -1,21 +1,16 @@
 // pages/api/usuarios.js
 // API para gestionar usuarios (solo admin)
 
-import { appendToSheet, getAccessToken, verificarUsuario } from '../../lib/googleSheets';
+import { appendToSheet, getAccessToken } from '../../lib/googleSheets';
+import { rolDeSesion } from '../../lib/sesion';
 
 const SHEETS_ID = '17YFhMlCPE8AkXJG4Pw6PyzvJuwGgXWKpNc8RTIc7Drc';
 
 export default async function handler(req, res) {
   console.log('🚀 API /api/usuarios ejecutándose...');
   
-  // Verificar que el usuario sea admin
-  const { email, pin } = req.headers;
-  if (!email || !pin) {
-    return res.status(401).json({ error: 'No autorizado' });
-  }
-
-  const usuario = await verificarUsuario(email, pin);
-  if (!usuario || usuario.rol !== 'admin') {
+  // Solo el administrador (según la sesión firmada, no según lo que mande el navegador)
+  if (rolDeSesion(req) !== 'admin') {
     return res.status(403).json({ error: 'Solo el administrador puede gestionar usuarios' });
   }
 

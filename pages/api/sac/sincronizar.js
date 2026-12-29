@@ -16,10 +16,13 @@ import {
 } from '../../../lib/sac';
 import { readSheet, appendToSheet, actualizarCeldas, actualizarJuzgadosDesdeSAC } from '../../../lib/googleSheets';
 import { marcarContenido, lineaPresentante, letraColumna, extraerIdOperacion, formatearNotificacion, fechaSACaTiempo } from '../../../lib/sacSync';
+import { emailDeSesion } from '../../../lib/sesion';
 
 export const config = { maxDuration: 60 };
 
 export default async function handler(req, res) {
+  // El usuario sale SIEMPRE de la sesión verificada, nunca del pedido
+  req.body = { ...(req.body && typeof req.body === 'object' ? req.body : {}), email: emailDeSesion(req) };
   const inicioRequest = Date.now();
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Método no permitido' });

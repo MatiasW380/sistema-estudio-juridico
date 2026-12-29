@@ -1,6 +1,7 @@
 // pages/api/ia.js
 // API para generar resúmenes, análisis de sentencias y estrategias con Gemini
 
+import { emailDeSesion } from '../../lib/sesion';
 import { llamarGemini } from '../../lib/gemini';
 import { getActuaciones, getConsultas, getModelos, getLeyes, getJurisprudencia } from '../../lib/googleSheets';
 
@@ -19,6 +20,8 @@ export default async function handler(req, res) {
 
   try {
     const { accion, numeroSAC, texto, usuario, nombreCliente, soloImportantes } = req.body;
+    // El usuario sale de la sesión, no del pedido
+    const usuarioSesion = emailDeSesion(req);
 
     console.log('📥 Datos recibidos:');
     console.log('  accion:', accion);

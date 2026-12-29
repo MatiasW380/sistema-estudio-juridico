@@ -6,10 +6,13 @@
 
 import { getSesionSAC } from '../../../lib/googleSheets';
 import { parsearSesionPegada, armarCookieJarDeSesion, obtenerExpedientesConNovedades, resolverCredencialesSAC, loginSAC } from '../../../lib/sac';
+import { emailDeSesion } from '../../../lib/sesion';
 
 export const config = { maxDuration: 20 };
 
 export default async function handler(req, res) {
+  // El usuario sale SIEMPRE de la sesión verificada, nunca del pedido
+  req.body = { ...(req.body && typeof req.body === 'object' ? req.body : {}), email: emailDeSesion(req) };
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido' });
   const { email } = req.body || {};
   if (!email) return res.status(400).json({ error: 'Falta el email' });

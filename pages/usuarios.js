@@ -42,8 +42,7 @@ export default function UsuariosPage() {
     try {
       const response = await fetch('/api/usuarios', {
         headers: {
-          'email': userSession.email,
-          'pin': '3543'
+          'email': userSession.email
         }
       });
       const data = await response.json();
@@ -77,8 +76,7 @@ export default function UsuariosPage() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'email': session.email,
-          'pin': '3543'
+          'email': session.email
         },
         body: JSON.stringify({ email: nuevoEmail, pin: nuevoPin })
       });
@@ -104,8 +102,7 @@ export default function UsuariosPage() {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          'email': session.email,
-          'pin': '3543'
+          'email': session.email
         },
         body: JSON.stringify({ email, activo: !activo })
       });

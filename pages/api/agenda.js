@@ -136,8 +136,7 @@ export default async function handler(req, res) {
   try {
     const userFromCookie = parseUserFromCookie(req.headers.cookie || '');
     const usuarioCookie = userFromCookie?.email || '';
-    const usuarioQuery = req.query?.usuario || '';
-    const usuarioFinal = usuarioQuery || usuarioCookie;
+    const usuarioFinal = usuarioCookie; // la cookie ya viene verificada por el middleware
 
     // GET: Listar eventos / pendientes
     if (req.method === 'GET') {

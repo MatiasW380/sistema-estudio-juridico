@@ -6,6 +6,7 @@
 
 import { iniciarSesionSAC, obtenerExpedientesConNovedades, obtenerOperaciones, obtenerCedulas, buscarExpedientePorNumero, resolverCredencialesSAC } from '../../../lib/sac';
 import { readSheet } from '../../../lib/googleSheets';
+import { emailDeSesion } from '../../../lib/sesion';
 
 export const config = { maxDuration: 45 };
 
@@ -31,6 +32,8 @@ function diasYColor(fecha, hoy) {
 }
 
 export default async function handler(req, res) {
+  // El usuario sale SIEMPRE de la sesión verificada, nunca del pedido
+  req.body = { ...(req.body && typeof req.body === 'object' ? req.body : {}), email: emailDeSesion(req) };
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Método no permitido' });
   }
