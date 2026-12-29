@@ -3,7 +3,7 @@
 
 import { emailDeSesion } from '../../lib/sesion';
 import { llamarGemini } from '../../lib/gemini';
-import { getActuaciones, getConsultas, getModelos, getLeyes, getJurisprudencia } from '../../lib/googleSheets';
+import { getActuaciones, getConsultas, getModelos, getLeyes, getJurisprudencia, getClientes, getPerfilUsuario } from '../../lib/googleSheets';
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent';
@@ -19,7 +19,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { accion, numeroSAC, texto, usuario, nombreCliente, soloImportantes } = req.body;
+    const { accion, numeroSAC, texto, usuario, nombreCliente, soloImportantes, tipoEscrito, instrucciones } = req.body;
     // El usuario sale de la sesión, no del pedido
     const usuarioSesion = emailDeSesion(req);
 
@@ -32,6 +32,15 @@ export default async function handler(req, res) {
       console.log('❌ numeroSAC faltante');
       return res.status(400).json({ error: 'numeroSAC es obligatorio' });
     }
+
+    // Solo expedientes del usuario (o compartidos con él)
+    let expedienteDatos = null;
+    let clienteDatos = null;
+    for (const c of await getClientes(usuarioSesion)) {
+      const e = (c.expedientes || []).find((x) => x.Numero_SAC === numeroSAC);
+      if (e) { expedienteDatos = e; clienteDatos = c; break; }
+    }
+    if (!expedienteDatos) return res.status(403).json({ error: 'No tenés acceso a este expediente' });
 
     // 1. Recopilar contexto del expediente
     console.log('📚 Recopilando contexto del expediente...');
@@ -212,6 +221,58 @@ Analizá el escrito de la contraparte DESDE LA PERSPECTIVA DE ${nombreCliente ||
 El tono debe ser técnico y formal, como el de un abogado experimentado de Córdoba. No uses asteriscos **, realiza un texto profesional y esteticamente cuidado, con titulos y subtitulos. Si debes hacer citas textuales van entre comillas y con indicacion de la fuente. Las citas deben ser textuales de la biblioteca, no se modifican ni se imaginan.
 `;
         break;
+
+      case 'redactar-escrito': {
+        const perfil = (await getPerfilUsuario(usuarioSesion).catch(() => null)) || {};
+        const abogado = perfil.nombre || '[COMPLETAR: nombre del abogado]';
+        const matricula = perfil.matricula || '[COMPLETAR: matrícula]';
+        const domicilio = perfil.domicilioConstituido || '[COMPLETAR: domicilio constituido]';
+        const cliente = nombreCliente || clienteDatos?.Nombre_Cliente || '[COMPLETAR: cliente]';
+        prompt = `
+Sos un abogado litigante con muchos años de experiencia en el fuero de ${expedienteDatos.Fuero || 'Familia'} de la Ciudad de Córdoba, Argentina. Redactá un ESCRITO JUDICIAL listo para presentar.
+
+TIPO DE ESCRITO: ${tipoEscrito || 'Escrito'}
+INDICACIONES DEL ABOGADO: ${instrucciones || '(sin indicaciones adicionales)'}
+
+DATOS QUE DEBÉS USAR TAL CUAL (no los cambies):
+- Abogado que firma: ${abogado}
+- Matrícula: ${matricula}
+- Domicilio constituido: ${domicilio}
+- Cliente representado: ${cliente}
+- Carátula: ${expedienteDatos.Caratula || '[COMPLETAR: carátula]'}
+- Expediente N°: ${numeroSAC}
+- Tribunal: ${expedienteDatos.Juzgado || '[COMPLETAR: tribunal]'}
+
+CONTEXTO DEL EXPEDIENTE (actuaciones):
+${contexto.actuaciones || 'No hay actuaciones registradas.'}
+
+CONSULTAS DEL CLIENTE:
+${contexto.consultas || 'No hay consultas registradas.'}
+
+MODELOS DE ESCRITOS DEL ESTUDIO (seguí su estilo y estructura cuando haya uno parecido):
+${contexto.modelos || 'No hay modelos cargados.'}
+
+LEYES DISPONIBLES:
+${contexto.leyes || 'No hay leyes cargadas.'}
+
+JURISPRUDENCIA DISPONIBLE:
+${contexto.jurisprudencia || 'No hay jurisprudencia cargada.'}
+
+FORMATO OBLIGATORIO (texto plano, sin asteriscos, sin numerales de markdown, sin comentarios fuera del escrito):
+1. Primera línea: "SUMA: " seguido de un sumario breve en mayúsculas (ej.: "SUMA: CONTESTA TRASLADO.").
+2. Segunda línea: el tratamiento al tribunal (ej.: "Señor/a Juez/a:").
+3. Párrafo de comparecencia: "${abogado}, abogado/a, M.P. ${matricula}, en nombre y representación de ${cliente}, en los autos caratulados \"${expedienteDatos.Caratula || ''}\" (Expte. N° ${numeroSAC}), constituyendo domicilio procesal en ${domicilio}, ante V.S. comparezco y digo:"
+4. Desarrollo en apartados con títulos en MAYÚSCULAS en su propia línea, numerados con romanos (I. OBJETO, II. ..., etc.).
+5. Último apartado: PETITORIO, con los pedidos numerados (1., 2., ...).
+6. Cierre: "Proveer de conformidad, SERÁ JUSTICIA."
+
+REGLAS:
+- No inventes hechos, fechas, montos, nombres ni citas. Si falta un dato, poné [COMPLETAR: qué falta].
+- Las citas de ley o jurisprudencia solo pueden salir textuales de la biblioteca de arriba, entre comillas y con su fuente.
+- Lenguaje forense de Córdoba, claro y preciso. Defendé siempre la posición de ${cliente}.
+`;
+        break;
+      }
 
       default:
         console.log('❌ Acción no válida:', accion);

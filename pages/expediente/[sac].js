@@ -198,6 +198,10 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
   const [mensajeIA, setMensajeIA] = useState(''); // aviso de éxito/error de IA, visible siempre (no depende de qué pestaña esté abierta)
   const abortControllerRef = useRef(null);
   const [editorIA, setEditorIA] = useState('');
+  const [mostrarRedactar, setMostrarRedactar] = useState(false);
+  const [tipoEscrito, setTipoEscrito] = useState('Contesta traslado');
+  const [instruccionesEscrito, setInstruccionesEscrito] = useState('');
+  const [descargandoWord, setDescargandoWord] = useState(false);
   const [sentencias, setSentencias] = useState([]);
   const [mostrarSeleccionSentencia, setMostrarSeleccionSentencia] = useState(false);
   const [guardarAnalisis, setGuardarAnalisis] = useState(false);
@@ -773,8 +777,12 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
   // FUNCIONES DE IA
   // ==========================================
 
-  const ejecutarIA = async (accion) => {
+  const ejecutarIA = async (accion, extras = null) => {
     console.log('🔍 ejecutarIA llamado con accion:', accion);
+    if (accion === 'redactar-escrito' && !extras) {
+      setMostrarRedactar(true);
+      return;
+    }
     setCargandoIA(true);
     setMensajeIA('');
     setResultadoIA('');
@@ -830,6 +838,7 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
         usuario: sessionEmail,
         nombreCliente: cliente?.Nombre_Cliente || '',
         soloImportantes,
+        ...(extras || {}),
       };
 
       console.log('📤 Enviando a /api/ia:', { accion, numeroSAC: sac, nombreCliente: cliente?.Nombre_Cliente });
@@ -1007,6 +1016,39 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
       console.error('Error en ejecutarAnalisisContraparte:', error);
       setMensajeIA('Error: ' + error.message);
       setCargandoIA(false);
+    }
+  };
+
+  const descargarWord = async () => {
+    if (!editorIA.trim()) return;
+    setDescargandoWord(true);
+    try {
+      const titulos = { resumir: 'Resumen del expediente', 'analizar-sentencia': 'Análisis de sentencia', 'analizar-contraparte': 'Análisis del escrito de la contraparte', estrategia: 'Estrategia sugerida' };
+      const r = await fetch('/api/exportar-docx', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          numeroSAC: sac,
+          texto: editorIA,
+          tipo: accionIA === 'redactar-escrito' ? 'escrito' : 'informe',
+          titulo: titulos[accionIA] || 'Informe',
+        }),
+      });
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        throw new Error(d.error || `Error ${r.status}`);
+      }
+      const blob = await r.blob();
+      const disp = r.headers.get('Content-Disposition') || '';
+      const nombre = decodeURIComponent((disp.match(/filename\*=UTF-8''([^;]+)/) || [])[1] || `Escrito - ${sac}.docx`);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (e) {
+      setMensaje(`⚠️ No se pudo generar el Word: ${e.message}`);
+    } finally {
+      setDescargandoWord(false);
     }
   };
 
@@ -1480,6 +1522,7 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
                   { accion: 'analizar-sentencia', label: 'Analizar sentencia' },
                   { accion: 'analizar-contraparte', label: 'Analizar escrito de contraparte' },
                   { accion: 'estrategia', label: 'Sugerir estrategia' },
+                  { accion: 'redactar-escrito', label: 'Redactar escrito (Word)' },
                 ].map((op) => (
                   <button
                     key={op.accion}
@@ -2107,8 +2150,14 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
                 {accionIA === 'analizar-sentencia' && 'Análisis de Sentencia'}
                 {accionIA === 'analizar-contraparte' && '⚖️ Análisis de Escrito de la Contraparte'}
                 {accionIA === 'estrategia' && '💡 Estrategia Sugerida'}
+                {accionIA === 'redactar-escrito' && `📝 ${tipoEscrito}`}
               </h2>
-              <div style={{ display: 'flex', gap: '10px' }}>
+              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                {editandoIA && (
+                  <button type="button" onClick={descargarWord} className="button button-sm" disabled={descargandoWord}>
+                    {descargandoWord ? 'Generando…' : '⬇ Descargar Word'}
+                  </button>
+                )}
                 {editandoIA && (
                   <>
                     {guardarAnalisis && (
@@ -2149,6 +2198,7 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
                   {accionIA === 'analizar-sentencia' && '💡 Podés editar el análisis antes de guardarlo como actuación.'}
                   {accionIA === 'analizar-contraparte' && '💡 Podés editar el análisis antes de guardarlo como actuación.'}
                   {accionIA === 'estrategia' && '💡 Podés editar la estrategia antes de guardarla.'}
+                  {accionIA === 'redactar-escrito' && '💡 Revisá el borrador, completá lo marcado como [COMPLETAR] y descargalo en Word. Los cambios que hagas acá se incluyen en el Word.'}
                 </div>
               </>
             ) : (
@@ -2168,6 +2218,45 @@ export default function ExpedientePage({ sac, nombreUsuario, expediente, cliente
                 {mensaje}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {mostrarRedactar && (
+        <div className="lx-modal-overlay" onClick={() => setMostrarRedactar(false)}>
+          <div className="lx-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="lx-modal-head">
+              <h2>Redactar escrito con IA</h2>
+              <button type="button" className="lx-icon-btn" onClick={() => setMostrarRedactar(false)} aria-label="Cerrar">×</button>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setMostrarRedactar(false);
+                ejecutarIA('redactar-escrito', { tipoEscrito, instrucciones: instruccionesEscrito });
+              }}
+            >
+              <label>Tipo de escrito</label>
+              <select value={tipoEscrito} onChange={(e) => setTipoEscrito(e.target.value)} style={{ width: '100%' }}>
+                {['Contesta traslado', 'Solicita', 'Ofrece prueba', 'Acompaña documental', 'Contesta demanda', 'Expresa agravios', 'Contesta agravios', 'Solicita cuota alimentaria provisoria', 'Solicita régimen comunicacional', 'Manifiesta', 'Otro'].map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+              <label style={{ marginTop: '12px', display: 'block' }}>¿Qué tiene que decir? (opcional pero recomendado)</label>
+              <textarea
+                rows={6}
+                value={instruccionesEscrito}
+                onChange={(e) => setInstruccionesEscrito(e.target.value)}
+                placeholder="Ej.: contestar el traslado del pedido de modificación del régimen, oponerse porque el padre no cumple los horarios actuales, ofrecer como prueba los mensajes de WhatsApp y la testimonial de la abuela."
+                style={{ width: '100%', fontSize: '0.875rem' }}
+              />
+              <div className="dash-hint" style={{ marginTop: '8px' }}>
+                Usa las actuaciones del expediente, tus modelos de la Biblioteca y tus datos de Mi perfil (nombre, matrícula y domicilio constituido).
+                {soloImportantes ? ' Como tenés activado “Solo importantes”, solo lee las actuaciones marcadas.' : ''}
+              </div>
+              <div className="lx-modal-actions">
+                <button type="button" className="button button-secondary button-sm" onClick={() => setMostrarRedactar(false)}>Cancelar</button>
+                <button type="submit" className="button button-sm" disabled={cargandoIA}>Redactar</button>
+              </div>
+            </form>
           </div>
         </div>
       )}
